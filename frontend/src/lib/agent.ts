@@ -1,14 +1,16 @@
-import { allRows, columnKeys } from "../store";
 import { postAgent, type AgentRequestPayload, type BackendAction } from "./api";
-import type { AgentAction } from "./table";
+import type { AgentAction, Row } from "./table";
 
 const SAMPLE_LIMIT = 20;
 
-export function buildAgentRequest(message: string): AgentRequestPayload {
-  const rows = allRows.value;
+export function buildAgentRequest(
+  message: string,
+  rows: Row[],
+  columnKeys: string[]
+): AgentRequestPayload {
   return {
     message,
-    columns: columnKeys(),
+    columns: columnKeys,
     sample_rows: rows.slice(0, SAMPLE_LIMIT),
     total_rows: rows.length,
   };
@@ -29,7 +31,11 @@ function normalizeAction(action: BackendAction): AgentAction | null {
     case "delete_row":
       return { type: "delete_row", rowId: action.row_id ?? "" };
     case "sort":
-      return { type: "sort", column: action.column ?? "", direction: (action.direction as "asc" | "desc") ?? "asc" };
+      return {
+        type: "sort",
+        column: action.column ?? "",
+        direction: (action.direction as "asc" | "desc") ?? "asc",
+      };
     case "filter":
       return { type: "filter", column: action.column ?? "", value: action.value };
     default:
@@ -38,9 +44,11 @@ function normalizeAction(action: BackendAction): AgentAction | null {
 }
 
 export async function sendAgentMessage(
-  message: string
+  message: string,
+  rows: Row[],
+  columnKeys: string[]
 ): Promise<{ text: string; actions: AgentAction[] }> {
-  const response = await postAgent(buildAgentRequest(message));
+  const response = await postAgent(buildAgentRequest(message, rows, columnKeys));
   const actions = response.actions
     .map(normalizeAction)
     .filter((a): a is AgentAction => a !== null);

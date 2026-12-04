@@ -1,0 +1,7 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "agent": "agent_graph.agent:build_agent"
+  },
+  "env": "../.env"
+}

@@ -5,3 +5,13 @@ python-multipart
 python-dotenv
 pydantic>=2.7
 pytest
+
+# LangGraph / LangChain agent (served by `langgraph dev` with the in-memory runtime)
+langgraph>=1.2
+langgraph-cli>=0.4
+langgraph-cli[inmem]
+langgraph-api[inmem]
+langgraph-checkpoint
+langchain>=1.5
+langchain-core
+langchain-openai>=1.8
