@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChatPanel from "./components/ChatPanel.vue";
 import DataGrid from "./components/DataGrid.vue";
 </script>
 
@@ -8,7 +9,7 @@ import DataGrid from "./components/DataGrid.vue";
       <DataGrid />
     </main>
     <aside class="app-chat">
-      <p>AI 聊天面板（待接入）</p>
+      <ChatPanel />
     </aside>
   </div>
 </template>
@@ -22,7 +23,5 @@ import DataGrid from "./components/DataGrid.vue";
 .app-chat {
   width: 380px;
   border-left: 1px solid rgba(127, 127, 127, 0.25);
-  background: #1a1a1a;
-  color: #eee;
 }
 </style>
