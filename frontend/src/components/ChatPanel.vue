@@ -31,13 +31,12 @@ async function send() {
   busy.value = true;
   try {
     const res = await sendAgentMessage(text);
-    const applied = res.actions.length;
+    // Apply the agent's actions to the live table.
+    const { applied, skipped } = applyActions(res.actions);
     let reply = res.text || (applied > 0 ? "已完成。" : "我没有要修改的内容。");
     if (applied > 0) {
       reply += `\n（已应用 ${applied} 个操作到表格）`;
     }
-    // Apply the agent's actions to the live table.
-    const { skipped } = applyActions(res.actions);
     if (skipped > 0) reply += `\n（跳过 ${skipped} 个无法应用的操作）`;
     messages.value.push({ id: nextId(), role: "assistant", text: reply });
   } catch (err) {
