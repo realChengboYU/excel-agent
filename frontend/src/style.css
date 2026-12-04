@@ -1,0 +1,28 @@
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+.app-shell {
+  display: flex;
+  height: 100%;
+}
+
+.app-chat {
+  width: 380px;
+  border-left: 1px solid rgba(127, 127, 127, 0.25);
+  background: #1a1a1a;
+  color: #eee;
+}
