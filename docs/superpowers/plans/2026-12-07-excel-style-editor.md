@@ -94,7 +94,7 @@ describe("a1", () => {
 
 **Interfaces:**
 - Consumes: `parseA1`, `parseRange`, `parseColumn` from `./a1` (Task 1).
-- Row semantics (from Task 1 review + this ruling): `parseA1` returns `{ row, col }` with `row` the **1-based Excel row number** and `col` the **0-based column**. To index the 0-based `rows[r][c]` array use `r = row - 1`, `c = col`. Row-level actions (`add_row.at`, `delete_row.row`) use **1-based Excel row numbers** too; the array index is `at - 1` / `row - 1`.
+- Row semantics (from Task 1 review + this ruling): `parseA1` returns `{ row, col }` with `row` the **1-based Excel row number** and `col` the **0-based column**. To index the 0-based `rows[r][c]` array use `r = row - 1`, `c = col`. Row-level actions: `delete_row.row` is a **1-based Excel row number** (array index `row - 1`); `add_row.at` inserts the new row at **array index `at`** (i.e. immediately after Excel row `at`, which is at array index `at - 1`).
 - Produces:
   - `type Cell = { f?: string; v: unknown; c?: { bold?: boolean; numFmt?: string } }`
   - `type SheetModel = { name: string; rows: Cell[][]; filter?: { column: string; value: unknown } }` (rows are 0-indexed; `rows[r][c]`; `filter` is a non-destructive view hint set by the `filter` action).
