@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@adapttable/unstyled':
-        specifier: ^4.0.4
-        version: 4.0.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@assistant-ui/react':
         specifier: ^0.15.38
         version: 0.15.38(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -92,28 +89,6 @@ importers:
         version: 5.1.2(@types/node@22.20.7)(jsdom@25.0.1(supports-color@7.1.0))(vite@8.4.1(@types/node@22.20.7)(jiti@2.7.0))
 
 packages:
-
-  '@adapttable/core@4.3.0':
-    resolution: {integrity: sha512-gPK8uHLyaqZoHFTomTjv2rydXc7Zmk2pUI57qYAEGyreZlOUgfgf7/bA33pgLf5sLIvsK6yDkDuGrE3ytYelxQ==}
-    engines: {node: '>=22.12.0'}
-
-  '@adapttable/i18n@4.0.3':
-    resolution: {integrity: sha512-IsxCb3eQlfrX4h1jqHtCKTvX5v68cNyJc+t8UD2Hu5NVpuMEMPk9flPu2gY/6AoXEIkaKC7x6/SoghmqSuObNA==}
-    engines: {node: '>=22.12.0'}
-
-  '@adapttable/react@2.1.1':
-    resolution: {integrity: sha512-Rx6DobUQGScKFIjX2drLGfXwKM0vajdlOh1HgpAxP5Kuyz9Lk8XGWxuSZ1DjNLWqB7p4RyP4uyE5LFsA1yZBew==}
-    engines: {node: '>=22.12.0'}
-    peerDependencies:
-      react: ^18.0.0 || ^19.0.0
-      react-dom: ^18.0.0 || ^19.0.0
-
-  '@adapttable/unstyled@4.0.4':
-    resolution: {integrity: sha512-qnhAxxB6ExP/LJ6ckBtl0xjWkzzEOGSWjt0SWFxV3WHcnORnXBIz+rQOhdmqjydUTCzTYaAhsMLfY/CMjdrNTA==}
-    engines: {node: '>=22.12.0'}
-    peerDependencies:
-      react: ^18.0.0 || ^19.0.0
-      react-dom: ^18.0.0 || ^19.0.0
 
   '@assistant-ui/core@0.3.38':
     resolution: {integrity: sha512-dSeiVJVWna8A6hHSRBJdlF9Zl4f9N1OQDmDQ/CHjpjH8Q2GFsaGU7GlQGzTKBH0FvxyCJqf+G9+j1+BVq9qZhA==}
@@ -1213,15 +1188,6 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@tanstack/react-virtual@3.14.31':
-    resolution: {integrity: sha512-PUCZlf1Lmg8wFrmosu/Nk82OMQTTjzjffqRN33cgzDuAno9wxGf9SaULhHE7VWePsmqaYmQ6V6dNnpX7QPx+Pg==}
-    peerDependencies:
-      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-
-  '@tanstack/virtual-core@3.19.16':
-    resolution: {integrity: sha512-bdHBFIYGLvR/yb7slnoR+PdbgxBnLG2emsjxpOrXBbY9scz6hNyCYJqA2oXEF/xOYcy8iyxO413qMgBbwkBjmQ==}
-
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
     engines: {node: '>=18'}
@@ -2239,11 +2205,6 @@ packages:
       '@types/react-dom':
         optional: true
 
-  react-compiler-runtime@1.0.0:
-    resolution: {integrity: sha512-rRfjYv66HlG8896yPUDONgKzG5BxZD1nV9U6rkm+7VCuvQc903C4MjcoZR4zPw53IKSOX9wMQVpA1IAbRtzQ7w==}
-    peerDependencies:
-      react: ^17.0.0 || ^18.0.0 || ^19.0.0 || ^0.0.0-experimental
-
   react-dom@19.3.1:
     resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
     peerDependencies:
@@ -2691,28 +2652,6 @@ packages:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
-
-  '@adapttable/core@4.3.0': {}
-
-  '@adapttable/i18n@4.0.3':
-    dependencies:
-      '@adapttable/core': 4.3.0
-
-  '@adapttable/react@2.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@adapttable/core': 4.3.0
-      '@adapttable/i18n': 4.0.3
-      '@tanstack/react-virtual': 3.14.31(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react: 19.3.1
-      react-compiler-runtime: 1.0.0(react@19.3.1)
-      react-dom: 19.3.1(react@19.3.1)
-
-  '@adapttable/unstyled@4.0.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@adapttable/react': 2.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react: 19.3.1
-      react-compiler-runtime: 1.0.0(react@19.3.1)
-      react-dom: 19.3.1(react@19.3.1)
 
   '@assistant-ui/core@0.3.38(@assistant-ui/store@0.3.25(@assistant-ui/tap@0.9.27(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@assistant-ui/tap@0.9.27(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
@@ -3818,14 +3757,6 @@ snapshots:
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
       vite: 8.4.1(@types/node@22.20.7)(jiti@2.7.0)
-
-  '@tanstack/react-virtual@3.14.31(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@tanstack/virtual-core': 3.19.16
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-
-  '@tanstack/virtual-core@3.19.16': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -5153,10 +5084,6 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
       '@types/react-dom': 19.3.0(@types/react@19.3.3)
-
-  react-compiler-runtime@1.0.0(react@19.3.1):
-    dependencies:
-      react: 19.3.1
 
   react-dom@19.3.1(react@19.3.1):
     dependencies:
