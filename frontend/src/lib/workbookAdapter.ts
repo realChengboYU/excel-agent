@@ -527,6 +527,31 @@ function a1ToRange(a1: string): IRange | null {
   };
 }
 
+/**
+ * Visit every cell of each merged range (A1 strings) EXCEPT the top-left master
+ * cell, calling `visit(row, col)` (0-based indices) for each. Used by the
+ * import path to dedupe merged values: ExcelJS returns the master's value for
+ * EVERY cell in a merged range, so without this the model repeats the value
+ * (e.g. a title across A1:G1) and renders as garbled/overlapping text when the
+ * merge is applied (Task 12 root cause #1).
+ */
+function visitMergedNonMasterCells(merges: string[], visit: (row: number, col: number) => void): void {
+  for (const a1 of merges) {
+    const rng = parseRange(a1);
+    if (!rng) continue;
+    const startRow = rng.start.row - 1;
+    const endRow = rng.end.row - 1;
+    const startCol = rng.start.col;
+    const endCol = rng.end.col;
+    for (let r = startRow; r <= endRow; r++) {
+      for (let c = startCol; c <= endCol; c++) {
+        if (r === startRow && c === startCol) continue; // master keeps its value
+        visit(r, c);
+      }
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* ExcelJS <-> CellStyle                                              */
 /* ------------------------------------------------------------------ */
@@ -770,6 +795,15 @@ export function readSheetValues(ws: ExcelWorksheet): unknown[][] {
     }
     rows.push(row);
   }
+  // Dedupe the merged non-master cells to match the deduped model grid, so the
+  // validation report (imported vs model) doesn't report false mismatches for a
+  // merged range (Task 12).
+  const merges: string[] = ws.model.merges?.length ? ws.model.merges.map(String) : [];
+  if (merges.length) {
+    visitMergedNonMasterCells(merges, (r, c) => {
+      if (rows[r]) rows[r][c] = null;
+    });
+  }
   return rows;
 }
 
@@ -783,12 +817,28 @@ export function readSheetValues(ws: ExcelWorksheet): unknown[][] {
 export function excelJSToModel(
   wb: ExcelWorkbook
 ): { model: WorkbookModel; imported: SheetModel[] } {
-  const imported: SheetModel[] = wb.worksheets.map((ws) => ({
-    name: ws.name,
-    rows: readSheetCells(ws),
-    ...(ws.model.merges?.length ? { merges: ws.model.merges.map(String) } : {}),
-    ...readSheetLayout(ws),
-  }));
+  const imported: SheetModel[] = wb.worksheets.map((ws) => {
+    const merges: string[] = ws.model.merges?.length ? ws.model.merges.map(String) : [];
+    // `readSheetCells` trims while the duplicate merged values are still present
+    // (so the merged columns are retained), then we null every non-master cell
+    // to keep the value only at the top-left master (Task 12).
+    const rows = readSheetCells(ws);
+    if (merges.length) {
+      visitMergedNonMasterCells(merges, (r, c) => {
+        const cell = rows[r]?.[c];
+        if (cell) {
+          cell.v = null;
+          cell.f = undefined;
+        }
+      });
+    }
+    return {
+      name: ws.name,
+      rows,
+      ...(merges.length ? { merges } : {}),
+      ...readSheetLayout(ws),
+    };
+  });
 
   const model: WorkbookModel = {
     sheets: imported,

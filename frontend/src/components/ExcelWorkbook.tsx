@@ -27,6 +27,43 @@ import SheetsCoreZhCN from "@univerjs/preset-sheets-core/locales/zh-CN";
 import type { WorkbookModel } from "../lib/workbookModel";
 import { modelToUniver, univerToModel } from "../lib/workbookAdapter";
 
+/**
+ * Explicitly apply imported column widths / row heights onto a freshly created
+ * Univer workbook. `createWorkbook(snapshot)` does not always honour
+ * `columnData`/`rowData`, so imported columns stay narrow (`##`) and rows
+ * auto-grow/clip (Task 12 root cause #2). This walks the live FWorksheet
+ * facade (index-aligned with `model.sheets`) and forces the model's width/height
+ * map using `setColumnWidths` (0-based column) and `setRowHeightsForced`
+ * (0-based row, prevents auto-grow). Wrapped in try/catch so a layout failure
+ * never blanks the grid.
+ */
+function applyLayout(api: FUniver, model: WorkbookModel): void {
+  try {
+    const fWorkbook = api.getActiveWorkbook();
+    if (!fWorkbook) return;
+    const sheets = fWorkbook.getSheets();
+    const modelSheets = model.sheets;
+    sheets.forEach((fWorksheet, index) => {
+      const sheetModel = modelSheets[index];
+      if (!sheetModel) return;
+      const widths = sheetModel.columnWidths;
+      if (widths) {
+        for (const [col, w] of Object.entries(widths)) {
+          fWorksheet.setColumnWidths(Number(col), 1, w);
+        }
+      }
+      const heights = sheetModel.rowHeights;
+      if (heights) {
+        for (const [row, h] of Object.entries(heights)) {
+          fWorksheet.setRowHeightsForced(Number(row), 1, h);
+        }
+      }
+    });
+  } catch (err) {
+    console.error("ExcelWorkbook: failed to apply imported column widths / row heights", err);
+  }
+}
+
 export interface ExcelWorkbookHandle {
   /** Replace the workbook content with a new model (used to push agent actions). */
   applyModel: (model: WorkbookModel) => void;
@@ -77,6 +114,7 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
         // Create the workbook from the model we were mounted with.
         apiRef.current = univerAPI;
         univerAPI.createWorkbook(modelToUniver(modelRef.current));
+        applyLayout(univerAPI, modelRef.current);
         onReadyRef.current?.(univerAPI);
 
         const rebuild = () => {
@@ -129,6 +167,7 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
             const wb = api.getActiveWorkbook();
             if (wb) api.disposeUnit(wb.getId());
             api.createWorkbook(modelToUniver(m));
+            applyLayout(api, m);
           } catch (err) {
             // If createWorkbook throws after disposeUnit, the grid is left empty
             // without unwinding — surface the error instead of silently blanking.

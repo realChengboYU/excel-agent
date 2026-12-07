@@ -4,6 +4,7 @@ import {
   modelToExcelJS,
   excelJSToModel,
   unwrapExcelValue,
+  readSheetValues,
 } from "./workbookAdapter";
 import type { WorkbookModel } from "./workbookModel";
 import ExcelJS from "exceljs";
@@ -176,6 +177,26 @@ describe("modelToUniver / univerToModel", () => {
     const back = univerToModel(data);
     expect(back.sheets[0].merges).toEqual(["A1:C1"]);
   });
+
+  it("modelToUniver emits the merged value only at the master cell (Task 12)", () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "M",
+          rows: [[{ v: "标题" }, { v: null }, { v: null }]],
+          merges: ["A1:C1"],
+        },
+      ],
+    };
+    const data = modelToUniver(model);
+    const sheet = data.sheets["sheet-1"];
+    expect(sheet?.mergeData).toEqual([{ startRow: 0, startColumn: 0, endRow: 1, endColumn: 3 }]);
+    // The value appears only at the master (A1); B1/C1 have no cell data.
+    expect(sheet?.cellData?.[0]?.[0]?.v).toBe("标题");
+    expect(sheet?.cellData?.[0]?.[1]).toBeUndefined();
+    expect(sheet?.cellData?.[0]?.[2]).toBeUndefined();
+  });
 });
 
 describe("ExcelJS <-> WorkbookModel", () => {
@@ -321,6 +342,31 @@ describe("ExcelJS <-> WorkbookModel", () => {
     await wb3.xlsx.load(buf);
     const { model: back } = excelJSToModel(wb3);
     expect(back.sheets[0].merges).toEqual(["A1:C1"]);
+  });
+
+  it("dedupes merged-cell values so only the master holds the value (Task 12)", () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("S");
+    // A horizontal merge: ExcelJS returns the master's value for EVERY cell in
+    // the range, so A1/C1 would otherwise all carry "标题".
+    ws.mergeCells("A1:C1");
+    ws.getCell("A1").value = "标题";
+    const { model } = excelJSToModel(wb);
+    const sheet = model.sheets[0];
+    expect(sheet.merges).toEqual(["A1:C1"]);
+    expect(sheet.rows[0][0].v).toBe("标题");
+    expect(sheet.rows[0][1].v).toBeNull();
+    expect(sheet.rows[0][2].v).toBeNull();
+  });
+
+  it("readSheetValues dedupes merged non-master cells (keeps validation report clean)", () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("S");
+    ws.mergeCells("A1:B1");
+    ws.getCell("A1").value = "title";
+    const values = readSheetValues(ws);
+    expect(values[0][0]).toBe("title");
+    expect(values[0][1]).toBeNull();
   });
 
   it("model -> ExcelJS write -> read-back preserves values and formulas", async () => {
