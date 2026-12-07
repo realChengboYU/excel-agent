@@ -92,6 +92,29 @@ export function normalizeColor(value?: string | null | undefined | void): string
 }
 
 /* ------------------------------------------------------------------ */
+/* ExcelJS <-> Univer unit conversion (Task 12b)                       */
+/* ------------------------------------------------------------------ */
+
+// ExcelJS column width (characters of the default-font "0") -> Univer pixels.
+// Excel's default column is 8.43 chars -> 64 px, so MDW (max digit width) is
+// ~7 px plus 5 px padding. Applied only at the Univer boundary; the model keeps
+// native char widths so modelToExcelJS round-trips losslessly.
+export function charWidthToPx(chars: number): number {
+  return Math.round(chars * 7) + 5;
+}
+// ExcelJS row height (points) -> Univer pixels (96 dpi: 1 pt = 4/3 px). 15 pt -> 20 px.
+export function rowHeightToPx(pts: number): number {
+  return Math.round((pts * 4) / 3);
+}
+// Inverse for univerToModel, so rebuilt models stay in native chars/pt:
+export function pxToCharWidth(px: number): number {
+  return (px - 5) / 7;
+}
+export function pxToRowHeight(px: number): number {
+  return (px * 3) / 4;
+}
+
+/* ------------------------------------------------------------------ */
 /* ColorRef <-> ExcelJS / Univer                                       */
 /* ------------------------------------------------------------------ */
 
@@ -333,22 +356,24 @@ export function modelToUniver(model: WorkbookModel): IWorkbookData {
     }
     // Column widths / row heights -> Univer `columnData` / `rowData`, plus the
     // sheet default size, so the imported layout isn't collapsed (Task 11).
+    // Univer expects pixels; the model stores native ExcelJS chars/pt, so convert
+    // at this boundary only (Task 12b) — modelToExcelJS keeps the native units.
     if (sheet.columnWidths) {
       const colData: Record<number, { w: number }> = {};
       for (const [c, w] of Object.entries(sheet.columnWidths)) {
-        colData[Number(c)] = { w };
+        colData[Number(c)] = { w: charWidthToPx(w) };
       }
       out.columnData = colData;
     }
     if (sheet.rowHeights) {
       const rowData: Record<number, { h: number }> = {};
       for (const [r, h] of Object.entries(sheet.rowHeights)) {
-        rowData[Number(r)] = { h };
+        rowData[Number(r)] = { h: rowHeightToPx(h) };
       }
       out.rowData = rowData;
     }
-    if (sheet.defaultColumnWidth != null) out.defaultColumnWidth = sheet.defaultColumnWidth;
-    if (sheet.defaultRowHeight != null) out.defaultRowHeight = sheet.defaultRowHeight;
+    if (sheet.defaultColumnWidth != null) out.defaultColumnWidth = charWidthToPx(sheet.defaultColumnWidth);
+    if (sheet.defaultRowHeight != null) out.defaultRowHeight = rowHeightToPx(sheet.defaultRowHeight);
 
     sheets[sheetId] = out;
   });
@@ -484,23 +509,25 @@ export function univerToModel(data: IWorkbookData): WorkbookModel {
     if (merges?.length) sheet.merges = merges;
 
     // Read back column widths / row heights / default size from the snapshot so
-    // a model built from Univer keeps the imported layout (Task 11).
+    // a model built from Univer keeps the imported layout (Task 11). Univer stores
+    // pixels; convert back to native ExcelJS chars/pt so a later modelToExcelJS
+    // writes correct values (Task 12b). Round-trip is approximate for widths.
     const columnWidths: Record<number, number> = {};
     if (ws?.columnData) {
       for (const [c, col] of Object.entries(ws.columnData)) {
-        if (col?.w != null) columnWidths[Number(c)] = col.w;
+        if (col?.w != null) columnWidths[Number(c)] = pxToCharWidth(col.w);
       }
     }
     const rowHeights: Record<number, number> = {};
     if (ws?.rowData) {
       for (const [r, row] of Object.entries(ws.rowData)) {
-        if (row?.h != null) rowHeights[Number(r)] = row.h;
+        if (row?.h != null) rowHeights[Number(r)] = pxToRowHeight(row.h);
       }
     }
     if (Object.keys(columnWidths).length > 0) sheet.columnWidths = columnWidths;
     if (Object.keys(rowHeights).length > 0) sheet.rowHeights = rowHeights;
-    if (ws?.defaultColumnWidth != null) sheet.defaultColumnWidth = ws.defaultColumnWidth;
-    if (ws?.defaultRowHeight != null) sheet.defaultRowHeight = ws.defaultRowHeight;
+    if (ws?.defaultColumnWidth != null) sheet.defaultColumnWidth = pxToCharWidth(ws.defaultColumnWidth);
+    if (ws?.defaultRowHeight != null) sheet.defaultRowHeight = pxToRowHeight(ws.defaultRowHeight);
     return sheet;
   });
 

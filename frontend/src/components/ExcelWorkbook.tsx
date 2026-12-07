@@ -25,7 +25,7 @@ import { UniverSheetsFindReplacePreset } from "@univerjs/preset-sheets-find-repl
 import SheetsCoreZhCN from "@univerjs/preset-sheets-core/locales/zh-CN";
 
 import type { WorkbookModel } from "../lib/workbookModel";
-import { modelToUniver, univerToModel } from "../lib/workbookAdapter";
+import { modelToUniver, univerToModel, charWidthToPx, rowHeightToPx } from "../lib/workbookAdapter";
 
 /**
  * Explicitly apply imported column widths / row heights onto a freshly created
@@ -49,13 +49,15 @@ function applyLayout(api: FUniver, model: WorkbookModel): void {
       const widths = sheetModel.columnWidths;
       if (widths) {
         for (const [col, w] of Object.entries(widths)) {
-          fWorksheet.setColumnWidths(Number(col), 1, w);
+          // Model stores ExcelJS char width; Univer setColumnWidths wants px (Task 12b).
+          fWorksheet.setColumnWidths(Number(col), 1, charWidthToPx(w));
         }
       }
       const heights = sheetModel.rowHeights;
       if (heights) {
         for (const [row, h] of Object.entries(heights)) {
-          fWorksheet.setRowHeightsForced(Number(row), 1, h);
+          // Model stores ExcelJS pt; Univer setRowHeightsForced wants px (Task 12b).
+          fWorksheet.setRowHeightsForced(Number(row), 1, rowHeightToPx(h));
         }
       }
     });

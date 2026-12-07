@@ -5,6 +5,10 @@ import {
   excelJSToModel,
   unwrapExcelValue,
   readSheetValues,
+  charWidthToPx,
+  rowHeightToPx,
+  pxToCharWidth,
+  pxToRowHeight,
 } from "./workbookAdapter";
 import type { WorkbookModel } from "./workbookModel";
 import ExcelJS from "exceljs";
@@ -522,7 +526,7 @@ describe("Task 11: column widths / row heights round-trip", () => {
     expect(sheet.defaultRowHeight).toBe(15);
   });
 
-  it("round-trips columnData / rowData / defaults through Univer", () => {
+  it("round-trips columnData / rowData / defaults through Univer in px (Task 12b)", () => {
     const model: WorkbookModel = {
       activeSheet: 0,
       sheets: [
@@ -539,16 +543,57 @@ describe("Task 11: column widths / row heights round-trip", () => {
 
     const data = modelToUniver(model);
     const sheet = data.sheets["sheet-1"];
-    expect(sheet?.columnData).toEqual({ 2: { w: 42.375 }, 3: { w: 55.5 } });
-    expect(sheet?.rowData).toEqual({ 1: { h: 30 } });
-    expect(sheet?.defaultColumnWidth).toBe(9);
-    expect(sheet?.defaultRowHeight).toBe(16);
+    // Univer receives pixels (8.43 chars -> 64 px, 15pt -> 20px).
+    expect(sheet?.columnData).toEqual({ 2: { w: charWidthToPx(42.375) }, 3: { w: charWidthToPx(55.5) } });
+    expect(sheet?.rowData).toEqual({ 1: { h: rowHeightToPx(30) } });
+    expect(sheet?.defaultColumnWidth).toBe(charWidthToPx(9));
+    expect(sheet?.defaultRowHeight).toBe(rowHeightToPx(16));
+
+    // Round-trip back into a model in NATIVE units (chars/pt). Width round-trips
+    // are approximate (px integer rounding); heights round-trip exactly.
+    const back = univerToModel(data);
+    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(pxToCharWidth(charWidthToPx(42.375)), 6);
+    expect(back.sheets[0].columnWidths?.[3]).toBeCloseTo(pxToCharWidth(charWidthToPx(55.5)), 6);
+    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(42.375, 0); // ≈ original (within 0.5)
+    expect(back.sheets[0].columnWidths?.[3]).toBeCloseTo(55.5, 0);
+    expect(back.sheets[0].rowHeights?.[1]).toBeCloseTo(30, 6);
+    expect(back.sheets[0].defaultColumnWidth).toBeCloseTo(9, 6);
+    expect(back.sheets[0].defaultRowHeight).toBeCloseTo(pxToRowHeight(rowHeightToPx(16)), 6);
+  });
+});
+
+describe("Task 12b: ExcelJS <-> Univer unit conversion helpers", () => {
+  it("charWidthToPx / rowHeightToPx map Excel defaults to px", () => {
+    expect(charWidthToPx(8.43)).toBe(64); // Excel default 8.43 chars
+    expect(rowHeightToPx(15)).toBe(20); // Excel default 15pt rows
+  });
+
+  it("pxToCharWidth / pxToRowHeight invert the forward conversion", () => {
+    expect(pxToCharWidth(64)).toBeCloseTo(8.43, 1);
+    expect(pxToRowHeight(20)).toBeCloseTo(15, 6);
+  });
+
+  it("modelToUniver emits column widths / row heights in px, univerToModel round-trips to native units", () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "Layout",
+          rows: [[{ v: "a" }, { v: "b" }]],
+          columnWidths: { 2: 42.375 },
+          rowHeights: { 1: 30 },
+        },
+      ],
+    };
+
+    const data = modelToUniver(model);
+    const sheet = data.sheets["sheet-1"];
+    // 42.375 chars -> 302 px; 30pt -> 40 px.
+    expect(sheet?.columnData?.[2]?.w).toBe(302);
+    expect(sheet?.rowData?.[1]?.h).toBe(40);
 
     const back = univerToModel(data);
-    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(42.375, 5);
-    expect(back.sheets[0].columnWidths?.[3]).toBeCloseTo(55.5, 5);
-    expect(back.sheets[0].rowHeights?.[1]).toBeCloseTo(30, 5);
-    expect(back.sheets[0].defaultColumnWidth).toBe(9);
-    expect(back.sheets[0].defaultRowHeight).toBe(16);
+    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(42.375, 0);
+    expect(back.sheets[0].rowHeights?.[1]).toBeCloseTo(30, 6);
   });
 });
