@@ -17,26 +17,76 @@
 import { parseA1, parseRange, parseColumn } from "./a1";
 
 /**
+ * A color reference. Carries the full set of ways an xlsx can specify a color
+ * so import/export round-trips it faithfully instead of collapsing to rgb:
+ *   - `argb`: 8-digit `AARRGGBB` (ExcelJS canonical, alpha usually `FF`).
+ *   - `hex`: 6-digit `#RRGGBB` / `RRGGBB` (model convention convenience).
+ *   - `theme`: theme color index (ExcelJS `theme` / Univer `th`).
+ *   - `tint`: theme tint multiplier (only meaningful alongside `theme`).
+ *   - `indexed`: palette index (ExcelJS `indexed`); no Univer equivalent.
+ * At most one of `argb`/`hex`/`theme`/`indexed` is normally set; `tint` may
+ * accompany `theme`.
+ */
+export type ColorRef = {
+  argb?: string;
+  hex?: string;
+  theme?: number;
+  tint?: number;
+  indexed?: number;
+};
+
+/** One side of a cell border: a line style plus an optional color. */
+export type BorderSide = {
+  style?: string;
+  color?: ColorRef;
+};
+
+/**
  * A cell style. Backward-compatible with the old `{ bold?, numFmt? }` shape:
- * `bold` and `numFmt` remain top-level fields, so existing `cell.c.bold` /
- * `cell.c.numFmt` usages still compile.
+ * `bold`, `italic`, `numFmt`, `align`, `valign` remain top-level fields, so
+ * existing `cell.c.bold` / `cell.c.numFmt` usages still compile. `color` /
+ * `fill` were upgraded from `#RRGGBB` strings to `ColorRef` (so theme/indexed/
+ * tint survive), and `border` was upgraded from boolean side flags to per-side
+ * `{ style, color }`.
  *
- * Colors are normalized to 6-digit `#RRGGBB` (see `normalizeColor` in
- * `workbookAdapter`). `fill` is the solid background fill color; `border` is a
- * set of sides drawn as thin black lines.
+ * `fill` holds the foreground (pattern `fgColor`) of the background fill;
+ * `fillType`/`fillPattern` describe the ExcelJS fill (e.g. `pattern`/`solid`).
+ * `wrapText`/`readingOrder` carry the alignment wrap flags (Univer `tb`/`td`).
  */
 export type CellStyle = {
   bold?: boolean;
   italic?: boolean;
   numFmt?: string;
-  /** Font color, `#RRGGBB`. */
-  color?: string;
-  /** Solid background fill color, `#RRGGBB`. */
-  fill?: string;
-  align?: "left" | "center" | "right";
-  valign?: "top" | "middle" | "bottom";
-  border?: { top?: boolean; bottom?: boolean; left?: boolean; right?: boolean };
+  /** Font color. */
+  color?: ColorRef;
+  /** Background fill foreground color. */
+  fill?: ColorRef;
+  align?: "left" | "center" | "right" | "justify" | "fill" | "centerContinuous" | "distributed";
+  valign?: "top" | "middle" | "bottom" | "distributed" | "justify";
+  fontSize?: number;
+  fontFamily?: string;
+  eastAsiaFontFamily?: string;
+  underline?: boolean | string;
+  strike?: boolean;
+  fillType?: "pattern" | "gradient" | "none";
+  fillPattern?: string;
+  wrapText?: boolean;
+  readingOrder?: string;
+  border?: Partial<Record<"top" | "bottom" | "left" | "right", BorderSide>>;
 };
+
+/** Resolve a `ColorRef` to a 6-digit `#RRGGBB` for display; `undefined` for a theme/indexed-only color. */
+export function resolveColor(c?: ColorRef): string | undefined {
+  if (!c) return undefined;
+  const raw = c.argb ?? c.hex;
+  if (!raw) return undefined;
+  let s = raw.trim();
+  if (s.startsWith("#")) s = s.slice(1);
+  if (/^[0-9a-fA-F]{8}$/.test(s)) s = s.slice(2); // drop alpha
+  if (/^[0-9a-fA-F]{3}$/.test(s)) s = s.split("").map((ch) => ch + ch).join("");
+  if (!/^[0-9a-fA-F]{6}$/.test(s)) return undefined;
+  return `#${s.toUpperCase()}`;
+}
 
 /** A single cell. `v` is the displayed value; `f`/`c` are optional formula/style. */
 export type Cell = {
@@ -50,6 +100,8 @@ export type SheetModel = {
   name: string;
   rows: Cell[][];
   filter?: { column: string; value: unknown };
+  /** Merged-cell ranges as A1 strings (e.g. `["A1:F1"]`), in file order. */
+  merges?: string[];
 };
 
 /** A workbook made of sheets, with the active sheet index. */

@@ -84,11 +84,16 @@ describe("modelToUniver / univerToModel", () => {
                   bold: true,
                   italic: true,
                   numFmt: "#,##0.00",
-                  color: "#FF0000",
-                  fill: "#FFFF00",
+                  color: { argb: "FFFF0000" },
+                  fill: { argb: "FFFFFF00" },
                   align: "center",
                   valign: "middle",
-                  border: { top: true, bottom: true, left: true, right: true },
+                  border: {
+                    top: { style: "thin", color: { argb: "FF000000" } },
+                    bottom: { style: "thin", color: { argb: "FF000000" } },
+                    left: { style: "thin", color: { argb: "FF000000" } },
+                    right: { style: "thin", color: { argb: "FF000000" } },
+                  },
                 },
               },
             ],
@@ -122,12 +127,48 @@ describe("modelToUniver / univerToModel", () => {
       bold: true,
       italic: true,
       numFmt: "#,##0.00",
-      color: "#FF0000",
-      fill: "#FFFF00",
+      color: { argb: "FFFF0000" },
+      fill: { argb: "FFFFFF00" },
       align: "center",
       valign: "middle",
-      border: { top: true, bottom: true, left: true, right: true },
+      border: {
+        top: { style: "thin", color: { argb: "FF000000" } },
+        bottom: { style: "thin", color: { argb: "FF000000" } },
+        left: { style: "thin", color: { argb: "FF000000" } },
+        right: { style: "thin", color: { argb: "FF000000" } },
+      },
     });
+  });
+
+  it("round-trips theme colors + wrap through Univer (cl/bg th, tb wrap)", () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "Theme",
+          rows: [[{ v: "x", c: { fill: { theme: 4, tint: 0.7999 }, color: { theme: 1 }, wrapText: true } }]],
+        },
+      ],
+    };
+    const cell = modelToUniver(model).sheets["sheet-1"]?.cellData?.[0]?.[0];
+    // Theme colors are carried as Univer `th`, not flattened to rgb; wrap -> tb WRAP.
+    expect(cell?.s).toEqual({ cl: { th: 1 }, bg: { th: 4 }, tb: 3 });
+    const back = univerToModel(modelToUniver(model));
+    // Univer has no tint; the theme color comes back (tint is an ExcelJS-only facet).
+    expect(back.sheets[0].rows[0][0].c).toEqual({ fill: { theme: 4 }, color: { theme: 1 }, wrapText: true });
+  });
+
+  it("round-trips merges through Univer (mergeData -> model.merges)", () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [{ name: "M", rows: [[{ v: "title" }], [{ v: null }], [{ v: null }]], merges: ["A1:C1"] }],
+    };
+    const data = modelToUniver(model);
+    expect(data.sheets["sheet-1"]?.mergeData).toEqual([
+      { startRow: 0, startColumn: 0, endRow: 1, endColumn: 3 },
+    ]);
+    const back = univerToModel(data);
+    expect(back.sheets[0].merges).toEqual(["A1:C1"]);
   });
 });
 
@@ -142,8 +183,12 @@ describe("ExcelJS <-> WorkbookModel", () => {
       fill: { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } },
     };
     const { model } = excelJSToModel(wb);
-    expect(model.sheets[0].rows[0][0].v).toBe(12345.678);
-    expect(model.sheets[0].rows[0][0].c).toEqual({ numFmt: "#,##0.00", fill: "#FFFF00" });
+    const cell = model.sheets[0].rows[0][0];
+    expect(cell.v).toBe(12345.678);
+    expect(cell.c?.numFmt).toBe("#,##0.00");
+    expect(cell.c?.fill).toEqual({ argb: "FFFFFF00" });
+    expect(cell.c?.fillType).toBe("pattern");
+    expect(cell.c?.fillPattern).toBe("solid");
   });
 
   it("model -> ExcelJS write -> read-back preserves the number format", async () => {
@@ -162,7 +207,7 @@ describe("ExcelJS <-> WorkbookModel", () => {
     expect(back.sheets[0].rows[0][0].c?.numFmt).toBe("#,##0.00");
   });
 
-  it("model -> ExcelJS write -> read-back preserves a full CellStyle (bold/italic/numFmt/color/fill/align/valign/border)", async () => {
+  it("model -> ExcelJS write -> read-back preserves borders (style+color) and theme fill", async () => {
     const model: WorkbookModel = {
       activeSheet: 0,
       sheets: [
@@ -171,16 +216,16 @@ describe("ExcelJS <-> WorkbookModel", () => {
           rows: [
             [
               {
-                v: 12345.678,
+                v: "styled",
                 c: {
-                  bold: true,
-                  italic: true,
-                  numFmt: "#,##0.00",
-                  color: "#FF0000",
-                  fill: "#FFFF00",
-                  align: "center",
-                  valign: "middle",
-                  border: { top: true, bottom: true, left: true, right: true },
+                  fill: { theme: 4, tint: 0.7999 },
+                  color: { indexed: 8 },
+                  border: {
+                    top: { style: "mediumDashDot", color: { argb: "FF000000" } },
+                    bottom: { style: "thin" },
+                    left: { style: "medium", color: { argb: "FF00FF00" } },
+                    right: { style: "thin" },
+                  },
                 },
               },
             ],
@@ -195,18 +240,81 @@ describe("ExcelJS <-> WorkbookModel", () => {
     await wb2.xlsx.load(buf);
 
     const { model: back } = excelJSToModel(wb2);
-    const cell = back.sheets[0].rows[0][0];
-    expect(cell.v).toBe(12345.678);
-    expect(cell.c).toEqual({
-      bold: true,
-      italic: true,
-      numFmt: "#,##0.00",
-      color: "#FF0000",
-      fill: "#FFFF00",
-      align: "center",
-      valign: "middle",
-      border: { top: true, bottom: true, left: true, right: true },
-    });
+    const c = back.sheets[0].rows[0][0].c;
+    // theme+tint fill round-trips; indexed font color round-trips; border styles + colors round-trip.
+    expect(c?.fill).toEqual({ theme: 4, tint: 0.7999 });
+    expect(c?.fillType).toBe("pattern");
+    expect(c?.fillPattern).toBe("solid");
+    expect(c?.color).toEqual({ indexed: 8 });
+    expect(c?.border?.top).toEqual({ style: "mediumDashDot", color: { argb: "FF000000" } });
+    expect(c?.border?.bottom).toEqual({ style: "thin" });
+    expect(c?.border?.left).toEqual({ style: "medium", color: { argb: "FF00FF00" } });
+    expect(c?.border?.right).toEqual({ style: "thin" });
+  });
+
+  it("model -> ExcelJS write -> read-back preserves wrapText/readingOrder and font family/size", async () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "Wrap",
+          rows: [
+            [
+              {
+                v: "wrap me long",
+                c: { wrapText: true, readingOrder: "ltr", fontFamily: "微软雅黑", fontSize: 11, align: "center", valign: "middle", underline: true, strike: true },
+              },
+            ],
+          ],
+        },
+      ],
+    };
+
+    const wb = modelToExcelJS(model);
+    const buf = await wb.xlsx.writeBuffer();
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(buf);
+
+    const { model: back } = excelJSToModel(wb2);
+    const c = back.sheets[0].rows[0][0].c;
+    expect(c?.wrapText).toBe(true);
+    expect(c?.readingOrder).toBe("ltr");
+    expect(c?.fontFamily).toBe("微软雅黑");
+    expect(c?.fontSize).toBe(11);
+    expect(c?.align).toBe("center");
+    expect(c?.valign).toBe("middle");
+    expect(c?.underline).toBe(true);
+    expect(c?.strike).toBe(true);
+  });
+
+  it("model -> ExcelJS write -> read-back preserves numFmt \"0%\"", async () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [{ name: "S", rows: [[{ v: 0.35, c: { numFmt: "0%" } }]] }],
+    };
+    const wb = modelToExcelJS(model);
+    const buf = await wb.xlsx.writeBuffer();
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(buf);
+    const { model: back } = excelJSToModel(wb2);
+    expect(back.sheets[0].rows[0][0].v).toBe(0.35);
+    expect(back.sheets[0].rows[0][0].c?.numFmt).toBe("0%");
+  });
+
+  it("merges round-trip through excelJSToModel / modelToExcelJS", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("S");
+    ws.mergeCells("A1:C1");
+    ws.getCell("A1").value = "merged";
+    const { model } = excelJSToModel(wb);
+    expect(model.sheets[0].merges).toEqual(["A1:C1"]);
+
+    const wb2 = modelToExcelJS(model);
+    const buf = await wb2.xlsx.writeBuffer();
+    const wb3 = new ExcelJS.Workbook();
+    await wb3.xlsx.load(buf);
+    const { model: back } = excelJSToModel(wb3);
+    expect(back.sheets[0].merges).toEqual(["A1:C1"]);
   });
 
   it("model -> ExcelJS write -> read-back preserves values and formulas", async () => {
