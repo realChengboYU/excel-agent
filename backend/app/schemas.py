@@ -9,20 +9,38 @@ class CsvImportResponse(BaseModel):
     rows: list[dict]
 
 
+class SheetSnapshot(BaseModel):
+    """A lightweight, capped view of a single sheet for the agent context."""
+    name: str
+    header: list[str] = Field(default_factory=list)
+    sample_rows: list[list[Any]] = Field(default_factory=list)
+    total_rows: int = 0
+
+
 class AgentRequest(BaseModel):
     message: str
-    columns: list[str]
+    # The workbook snapshot the agent reasons about (multi-sheet + A1 contract).
+    sheets: list[SheetSnapshot] = Field(default_factory=list)
+    # Legacy single-table snapshot fields, kept optional for backward-compat.
+    columns: list[str] = Field(default_factory=list)
     sample_rows: list[dict] = Field(default_factory=list)
     total_rows: int = 0
 
 
 class AgentAction(BaseModel):
     type: str
-    row_id: str | None = None
+    # sheet + A1 addressing (the current contract)
+    sheet: int | str | None = None
+    cell: str | None = None
+    at: int | None = None
+    range: str | None = None
+    row: int | None = None
     column: str | None = None
     value: Any = None
+    values: list[Any] | None = None
     direction: str | None = None
-    row: dict | None = None
+    # legacy single-table fields, kept nullable for backward-compat
+    row_id: str | None = None
 
 
 class AgentResponse(BaseModel):

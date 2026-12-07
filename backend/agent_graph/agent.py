@@ -1,10 +1,10 @@
 """Build the LangGraph agent.
 
 The agent is a ReAct-style agent (`create_react_agent`) over a vLLM
-OpenAI-compatible chat model, with the declared table tools. The table snapshot
-the agent reasons about is supplied per-turn through `config.configurable`
-(see `pre_model_hook`), so the frontend can pass the current grid state without
-polluting the visible chat message.
+OpenAI-compatible chat model, with the declared workbook tools. The workbook
+snapshot the agent reasons about is supplied per-turn through
+`config.configurable` (see `pre_model_hook`), so the frontend can pass the
+current grid state without polluting the visible chat message.
 """
 from __future__ import annotations
 
@@ -20,28 +20,33 @@ from .tools import tools  # noqa: I001  (relative import; keep package context)
 
 
 def _table_context(config: dict) -> str:
-    """Render the table snapshot (if any) from config for the system prompt."""
+    """Render the workbook snapshot (if any) from config for the system prompt."""
     # The frontend passes the snapshot through `runConfig.custom`, which the
     # LangGraph runtime maps to `config.configurable`.
     configurable = (config or {}).get("configurable") or {}
-    table = configurable.get("table")
-    if not table:
+    table = configurable.get("table") or {}
+    sheets = table.get("sheets")
+    if not sheets:
         return "(no table snapshot provided)"
     try:
-        # table = {"columns": [...], "rows": [{...}], "total_rows": int}
-        cols = table.get("columns")
-        rows = table.get("rows")
-        total = table.get("total_rows", 0)
-        return json.dumps(
-            {"columns": cols, "sample_rows": rows, "total_rows": total},
-            ensure_ascii=False,
-        )[:4000]
+        # sheets = [{"name": str, "header": [...], "sample_rows": [[...]], "total_rows": int}]
+        lines: list[str] = []
+        for i, sheet in enumerate(sheets[:5]):
+            name = sheet.get("name", f"Sheet{i + 1}")
+            header = sheet.get("header") or []
+            total = sheet.get("total_rows", 0)
+            sample = (sheet.get("sample_rows") or [])[:5]
+            lines.append(f'Sheet {i}: "{name}" ({total} rows)')
+            lines.append(f"  header: {', '.join(str(h) for h in header)}")
+            for row in sample:
+                lines.append(f"  row: {row}")
+        return "\n".join(lines)[:4000]
     except Exception:  # pragma: no cover - defensive
         return "(unreadable table snapshot)"
 
 
 def pre_model_hook(state: dict, config: RunnableConfig) -> dict:
-    """Give the model the table snapshot without polluting the visible chat.
+    """Give the model the workbook snapshot without polluting the visible chat.
 
     `create_react_agent` feeds the model from the `llm_input_messages` channel
     (when present) rather than the user-facing `messages`. So we put the
@@ -49,7 +54,7 @@ def pre_model_hook(state: dict, config: RunnableConfig) -> dict:
     frontend renders `messages`, so the snapshot stays out of the conversation.
     """
     table = (_table_context(dict(config)) if config else "(no config)")
-    snapshot = SystemMessage(content=f"当前表格快照：\n{table}")
+    snapshot = SystemMessage(content=f"当前工作簿快照：\n{table}")
     # Base messages: the current model input already prepared, else the thread.
     base = state.get("llm_input_messages") or state.get("messages") or []
     return {"llm_input_messages": list(base) + [snapshot]}
@@ -68,10 +73,11 @@ def build_agent():
     )
 
     system = (
-        "你是一个操作数据表格的助手。当前表格的快照会随每轮对话注入到模型输入中。"
+        "你是一个操作 Excel 电子表格（workbook）的助手。当前工作簿的快照会随每轮对话注入到模型输入中。"
+        "工作簿包含一个或多个工作表（sheet），你可以通过工具的 sheet 参数按索引（从 0 开始）或名称引用工作表。"
+        "单元格用 A1 引用（如 A1、B2）表示，行号从 1 开始，列用字母表示。"
         "你可以调用工具来修改单元格、新增/删除行、排序或筛选。"
         "请先用自然语言简要说明你的操作，再调用工具。"
-        "行用 row_id 标识（row_id 在快照里给出），列用列 key。"
         "只有当你确定需要修改表格时才调用工具。"
     )
 
