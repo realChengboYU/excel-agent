@@ -94,9 +94,10 @@ describe("a1", () => {
 
 **Interfaces:**
 - Consumes: `parseA1`, `parseRange`, `parseColumn` from `./a1` (Task 1).
+- Row semantics (from Task 1 review + this ruling): `parseA1` returns `{ row, col }` with `row` the **1-based Excel row number** and `col` the **0-based column**. To index the 0-based `rows[r][c]` array use `r = row - 1`, `c = col`. Row-level actions (`add_row.at`, `delete_row.row`) use **1-based Excel row numbers** too; the array index is `at - 1` / `row - 1`.
 - Produces:
   - `type Cell = { f?: string; v: unknown; c?: { bold?: boolean; numFmt?: string } }`
-  - `type SheetModel = { name: string; rows: Cell[][] }` (0-indexed; `rows[r][c]`).
+  - `type SheetModel = { name: string; rows: Cell[][]; filter?: { column: string; value: unknown } }` (rows are 0-indexed; `rows[r][c]`; `filter` is a non-destructive view hint set by the `filter` action).
   - `type WorkbookModel = { sheets: SheetModel[]; activeSheet: number }`
   - `type AgentAction = { type:"edit_cell"; sheet:number|string; cell:string; value:unknown } | { type:"add_row"; sheet:number|string; at:number; values:unknown[] } | { type:"delete_row"; sheet:number|string; row:number } | { type:"sort_range"; sheet:number|string; range:string; column:string; direction?:"asc"|"desc" } | { type:"filter"; sheet:number|string; range:string; column:string; value:unknown }`
   - `resolveSheet(model, sheet): SheetModel | null` (by index or name).
@@ -139,16 +140,18 @@ describe("applyAgentActions", () => {
     expect(apply(m, [{ type: "edit_cell", sheet: 0, cell: "B2", value: 0 }]).applied).toBe(1);
     expect(m.sheets[0].rows[1][1].v).toBe(0);
   });
-  it("add_row inserts at `at` (row number, 1-based) with values", () => {
+  it("add_row inserts a row after Excel row `at` (1-based)", () => {
     const m = model();
     const r = apply(m, [{ type: "add_row", sheet: 0, at: 2, values: ["Grace", 40] }]);
     expect(r.applied).toBe(1);
+    // Excel row 2 is array index 1 (Ada); the new row lands at array index 2.
     expect(m.sheets[0].rows[2].map((c) => c.v)).toEqual(["Grace", 40]);
     expect(m.sheets[0].rows).toHaveLength(4);
   });
-  it("delete_row removes the row at `row` (1-based)", () => {
+  it("delete_row removes the Excel row `row` (1-based)", () => {
     const m = model();
-    apply(m, [{ type: "delete_row", sheet: 0, row: 1 }]);
+    // Excel row 2 = array index 1 (Ada) -> delete it, header stays at index 0.
+    apply(m, [{ type: "delete_row", sheet: 0, row: 2 }]);
     expect(m.sheets[0].rows).toHaveLength(2);
     expect(m.sheets[0].rows[0][0].v).toBe("Name");
   });
@@ -157,10 +160,11 @@ describe("applyAgentActions", () => {
     apply(m, [{ type: "sort_range", sheet: 0, range: "A2:B3", column: "B", direction: "desc" }]);
     expect(m.sheets[0].rows[1][1].v).toBe(55); // Linus first (age desc)
   });
-  it("filter applies equality on a column range", () => {
+  it("filter records a non-destructive column filter on the sheet", () => {
     const m = model();
     apply(m, [{ type: "filter", sheet: 0, range: "A1:B3", column: "B", value: 36 }]);
-    expect(m.sheets[0].rows[1][1].v).toBe(36);
+    expect(m.sheets[0].filter).toEqual({ column: "B", value: 36 });
+    expect(m.sheets[0].rows).toHaveLength(3); // rows unchanged
   });
   it("applies a batch and reports applied/skipped, never throws", () => {
     const m = model();
@@ -175,7 +179,7 @@ describe("applyAgentActions", () => {
 ```
 
 - [ ] **Step 2: Run it to verify it fails** — Run: `pnpm test workbookModel.test.ts` — Expected: FAIL, module not found.
-- [ ] **Step 3: Implement `frontend/src/lib/workbookModel.ts`** — `applyAgentActions` deep-copies `sheets`, resolves sheet by index/name, uses A1 utils, and for `sort_range`/`filter` operates on the sub-grid clamped to the existing rows (missing rows are skipped). Sorting compares numbers numerically else strings; `filter` keeps matching rows by equality on `column`.
+- [ ] **Step 3: Implement `frontend/src/lib/workbookModel.ts`** — `applyAgentActions` deep-copies `sheets`, resolves sheet by index/name, and for A1 cell/ranges maps `r = parseA1(rowIdx).row - 1`, `c = col` into the 0-indexed array (clamped to existing rows; out-of-bounds is skipped). `add_row` splices a new row at array index `at` (1-based Excel row after which to insert), `delete_row` splices out array index `row - 1`, `sort_range` reorders the rows in the range's sub-array by `column` (numeric else string compare, honoring `direction`), and `filter` sets `sheet.filter = { column, value }` (non-destructive) without touching rows. Never throws; out-of-range or unknown sheet/cell is counted as skipped.
 - [ ] **Step 4: Run test to verify it passes** — `pnpm test workbookModel.test.ts` — Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -am "feat(frontend): workbook model types and agent action applicator"`
 
