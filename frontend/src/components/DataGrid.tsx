@@ -105,14 +105,25 @@ export default function DataGrid() {
           {visRows.length} 行 · {state.columns.length} 列
         </span>
       </div>
-      <div className="grid-body">
-        <DataTable
-          data={visRows}
-          columns={gridColumns}
-          rowKey={rowKey}
-          features={features}
-          urlSync={false}
-        />
+      <div className="grid-card">
+        <div className="grid-titlebar">
+          <span className="traffic">
+            <span className="r" />
+            <span className="y" />
+            <span className="g" />
+          </span>
+          <span>Excel Agent · 示例表格</span>
+        </div>
+        <div className="grid-body">
+          <DataTable
+            data={visRows}
+            columns={gridColumns}
+            rowKey={rowKey}
+            features={features}
+            urlSync={false}
+            paginationMode="infinite"
+          />
+        </div>
       </div>
     </div>
   );

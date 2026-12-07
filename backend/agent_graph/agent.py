@@ -41,9 +41,18 @@ def _table_context(config: dict) -> str:
 
 
 def pre_model_hook(state: dict, config: RunnableConfig) -> dict:
-    """Inject a system message carrying the current table snapshot."""
+    """Give the model the table snapshot without polluting the visible chat.
+
+    `create_react_agent` feeds the model from the `llm_input_messages` channel
+    (when present) rather than the user-facing `messages`. So we put the
+    snapshot into `llm_input_messages` only, and never into `messages` — the
+    frontend renders `messages`, so the snapshot stays out of the conversation.
+    """
     table = (_table_context(dict(config)) if config else "(no config)")
-    return {"messages": [SystemMessage(content=f"当前表格快照：\n{table}")]}
+    snapshot = SystemMessage(content=f"当前表格快照：\n{table}")
+    # Base messages: the current model input already prepared, else the thread.
+    base = state.get("llm_input_messages") or state.get("messages") or []
+    return {"llm_input_messages": list(base) + [snapshot]}
 
 
 def build_agent():
@@ -59,7 +68,7 @@ def build_agent():
     )
 
     system = (
-        "你是一个操作数据表格的助手。当前表格的快照会随每轮对话注入到系统消息中。"
+        "你是一个操作数据表格的助手。当前表格的快照会随每轮对话注入到模型输入中。"
         "你可以调用工具来修改单元格、新增/删除行、排序或筛选。"
         "请先用自然语言简要说明你的操作，再调用工具。"
         "行用 row_id 标识（row_id 在快照里给出），列用列 key。"
