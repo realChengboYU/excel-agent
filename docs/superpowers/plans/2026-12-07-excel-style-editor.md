@@ -62,7 +62,7 @@ describe("a1", () => {
   it("returns null for invalid cell refs", () => {
     expect(parseA1("3B")).toBeNull();
     expect(parseA1("")).toBeNull();
-    expect(parseA1("ZZZ99999")).toEqual({ row: 99999, col: 18278 });
+    expect(parseA1("ZZZ99999")).toEqual({ row: 99999, col: 18277 });
   });
   it("parses a range A1:C3", () => {
     expect(parseRange("A1:C3")).toEqual({ start: { row: 1, col: 0 }, end: { row: 3, col: 2 } });
@@ -335,7 +335,7 @@ describe("fileIo", () => {
 
 **Interfaces:**
 - Consumes: `WorkbookModel`, `AgentAction` from `./workbookModel` (Task 2); `indexToCol` from `./a1`.
-- Produces: `buildAgentSnapshot(model): { sheets: { name, header, sample_rows, total_rows }[] }` (cap sample rows per sheet); `normalizeAgentAction(name, args): AgentAction | null` mapping the backend tool calls (sheet/cell/value, sheet/at/values, sheet/row, sheet/range/column/direction, sheet/range/column/value) into the frontend `AgentAction`; `sendAgentMessage` posts the `sheets` snapshot.
+- Produces: `buildAgentSnapshot(model): { sheets: { name, header, sample_rows, total_rows }[] }` (cap sample rows per sheet) — this is the object ChatPanel passes via `runtime.thread.composer.setRunConfig({ custom: { table: snapshot } })` (the LangGraph streaming path, unchanged transport); `normalizeAgentAction(name, args): AgentAction | null` mapping the backend tool calls (sheet/cell/value, sheet/at/values, sheet/row, sheet/range/column/direction, sheet/range/column/value) into the frontend `AgentAction`. Note: `sendAgentMessage`/`postAgent` (the non-streaming `/api/agent` path) are superseded and removed by Task 8; this file is rewritten to only expose the snapshot + normalize helpers.
 
 - [ ] **Step 1: Implement `normalizeAgentAction` + `buildAgentSnapshot`** in `lib/agent.ts`, with `lib/agent.test.ts` asserting: `edit_cell` with `{sheet:"Sheet1",cell:"B2",value:41}` → `{type:"edit_cell",sheet:"Sheet1",cell:"B2",value:41}`; an unknown tool returns `null`; `buildAgentSnapshot` caps rows and includes headers.
 - [ ] **Step 2: Update `ChatPanel.tsx`** — compute the `sheets` snapshot from the workbook model; `ApplyToolCalls` uses `normalizeAgentAction(tc.name, tc.args)` and applies to the model via `applyModel`/`applyAgentActions`. Keep the streaming runtime/transport unchanged.
@@ -347,7 +347,8 @@ describe("fileIo", () => {
 ### Task 8: Remove old AdaptTable path and green the suite
 
 **Files:**
-- Delete: `frontend/src/components/DataGrid.tsx`, `frontend/src/store.tsx`, `frontend/src/lib/table.ts`, `frontend/src/lib/actions.ts`, `frontend/src/lib/actions.test.ts`, `frontend/src/lib/csv.ts` (replace with the new `importCsv` in `Toolbar`/`fileIo` or keep a thin one), and `frontend/src/lib/api.ts`/`lib/agent.ts` old helpers if superseded.
+- Delete: `frontend/src/components/DataGrid.tsx`, `frontend/src/store.tsx`, `frontend/src/lib/table.ts`, `frontend/src/lib/actions.ts`, `frontend/src/lib/actions.test.ts`, `frontend/src/lib/api.ts`
+- Keep: `frontend/src/lib/csv.ts` (the backend `/api/csv/import` helper `importCsv` is still used by `Toolbar` for custom-delimiter/encoding CSV), and `frontend/src/lib/agent.ts` (rewritten in Task 7 to expose only `buildAgentSnapshot` + `normalizeAgentAction`, no longer importing `postAgent`).
 - Modify: `frontend/src/main.tsx` (remove `TableProvider`), `frontend/src/App.tsx`.
 
 - [ ] **Step 1: Remove the dead row/column model files** and their references; ensure `@adapttable/unstyled` and `@assistant-ui/react-langchain` are either still used (assistant-ui yes for streaming) or removed from deps.
@@ -365,5 +366,5 @@ describe("fileIo", () => {
 
 ## Rulings (made here, can be challenged)
 
-- **Ruling — non-streaming FastAPI `/api/agent` path kept-but-synced.** The shipped UI agent is the LangGraph streaming path (verified `sendAgentMessage`/`postAgent` have no importers). Keeping the FastAPI `run_agent` in sync with the new `sheets` payload keeps `backend/tests/test_agent.py` meaningful and the design's "routes kept" true. Cost if wrong: an extra co-maintained agent contract that no component calls; if it proves to be pure dead weight the follow-up is to delete it.
+- **Ruling — backend `/api/agent` route kept & synced, frontend non-streaming helpers removed.** The shipped UI agent is the LangGraph streaming path (`useStreamRuntime` → `/agent`); the FastAPI `/api/agent` route and `run_agent` are kept and synced to the new `sheets` payload so `backend/tests/test_agent.py` stays meaningful and the design's "routes kept" holds. The frontend `lib/api.ts` (`postAgent`) and `lib/agent.ts` (`sendAgentMessage`) helpers that called that route are unused (verified no importers) — they are removed by Task 8, and `lib/agent.ts` is rewritten to only expose `buildAgentSnapshot` + `normalizeAgentAction`. Cost if wrong: a co-maintained backend agent contract no frontend component calls; if it proves dead weight the follow-up is to delete `run_agent` + its tests.
 - **Ruling — `xlsx` version pinned to npm `0.18.5`** (SheetJS CE on npm) rather than the spec's `~0.20.x` (which is only on the SheetJS CDN and may not be reachable from this environment). It reads xlsx/xlsm/xlsb/xls and writes xlsx/csv. Cost if wrong: if 0.20.x is required for a format feature, swap the dependency source.
