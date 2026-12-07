@@ -4,7 +4,7 @@
  * Buttons: 导入 / 导出 xlsx / 导出 csv / 撤销 / 重做 / 查找替换 / 自动适应行高.
  *
  * Import splits by file extension:
- *   - `.xlsx,.xlsm,.xlsb,.xls`  -> `importFile` (SheetJS round-trip + validation report)
+ *   - `.xlsx,.xlsm,.xlsb,.xls`  -> `importFile` (ExcelJS round-trip + validation report)
  *   - `.csv`                    -> `importCsv` (POSTs to the backend `/api/csv/import`
  *                                for custom delimiter/encoding), then wraps the returned
  *                                rows into a one-sheet `WorkbookModel`.
@@ -110,9 +110,9 @@ export default function Toolbar({ model, univerRef, univerApi, onImport }: Toolb
     }
   };
 
-  const handleExportXlsx = () => {
+  const handleExportXlsx = async () => {
     try {
-      exportXlsx(model);
+      await exportXlsx(model);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }

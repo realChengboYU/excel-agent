@@ -1,17 +1,18 @@
 /**
- * SheetJS import/export + validation report.
+ * ExcelJS import/export + validation report.
  *
  * Import/export around the pure adapters in `./workbookAdapter`. The mapping
- * and comparison logic (`sheetJSToModel`, `modelToSheetJS`, `buildValidationReport`,
+ * and comparison logic (`excelJSToModel`, `modelToExcelJS`, `buildValidationReport`,
  * `exportCsv`) is pure (no DOM, no `File`/`ArrayBuffer`), and is exercised
  * directly by the vitest suite. `importFile`/`exportXlsx` are thin browser
  * wrappers around those pure functions.
  */
 
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
+import type { Workbook as ExcelWorkbook } from "exceljs";
 import type { WorkbookModel, SheetModel } from "./workbookModel";
 import { indexToCol } from "./a1";
-import { sheetJSToModel, modelToSheetJS } from "./workbookAdapter";
+import { excelJSToModel, modelToExcelJS, readSheetValues } from "./workbookAdapter";
 
 /** Result of comparing an imported workbook against a workbook model. */
 export type ValidationReport = {
@@ -76,15 +77,15 @@ function namesMatch(a: string[], b: string[]): boolean {
  * the imported value, `actual` is the model value).
  */
 export function buildValidationReport(
-  importedWb: XLSX.WorkBook,
+  importedWb: ExcelWorkbook,
   model: WorkbookModel
 ): ValidationReport {
-  const importedNames = importedWb.SheetNames ?? [];
+  const importedNames = importedWb.worksheets.map((ws) => ws.name);
   const modelNames = model.sheets.map((s) => s.name);
 
   const perSheet = importedNames.map((name) => {
-    const ws = importedWb.Sheets[name];
-    const importedRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null }) as unknown[][];
+    const ws = importedWb.getWorksheet(name);
+    const importedRows = ws ? readSheetValues(ws) : [];
     const modelSheet = model.sheets.find((s) => s.name === name);
     const modelRows = modelSheet?.rows ?? [];
     return {
@@ -122,29 +123,42 @@ export function exportCsv(model: WorkbookModel, sheetName?: string): string {
 }
 
 /**
- * Browser import: read a `File` as an ArrayBuffer, parse it into a workbook,
- * map it to a model, and build a validation report. Throws on unparseable
- * input.
+ * Browser import: read a `File` as an ArrayBuffer, parse it into an ExcelJS
+ * workbook, map it to a model, and build a validation report. Throws on
+ * unparseable input.
  */
 export async function importFile(
   file: File
 ): Promise<{ model: WorkbookModel; imported: SheetModel[]; report: ValidationReport }> {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: "array", cellStyles: true });
-  const { model, imported } = sheetJSToModel(wb);
+  const wb = new ExcelJS.Workbook();
+  // ExcelJS `xlsx.load` accepts a Node `Buffer` (an `ArrayBuffer` subclass);
+  // in the browser it accepts the raw `ArrayBuffer`, so pass it through.
+  await wb.xlsx.load(buf as unknown as Buffer);
+  const { model, imported } = excelJSToModel(wb);
   const report = buildValidationReport(wb, model);
   return { model, imported, report };
 }
 
 /**
- * Browser export: build a SheetJS workbook from the model and trigger a
- * download via `XLSX.writeFile`.
+ * Browser export: build an ExcelJS workbook from the model, write it to a
+ * buffer, and trigger a download. Async because ExcelJS's `writeBuffer` is
+ * async.
  */
-export function exportXlsx(model: WorkbookModel): void {
-  XLSX.writeFile(modelToSheetJS(model), "workbook.xlsx", {
-    bookType: "xlsx",
-    cellStyles: true,
+export async function exportXlsx(model: WorkbookModel): Promise<void> {
+  const wb = modelToExcelJS(model);
+  const buf = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buf], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "workbook.xlsx";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
-export { sheetJSToModel, modelToSheetJS } from "./workbookAdapter";
+export { excelJSToModel, modelToExcelJS } from "./workbookAdapter";

@@ -1,28 +1,45 @@
 /**
- * SheetJS -> WorkbookModel / WorkbookModel -> SheetJS adapters.
+ * ExcelJS -> WorkbookModel / WorkbookModel -> ExcelJS adapters.
  *
- * Pure TypeScript: no DOM, no Univer. Uses the `xlsx` (SheetJS Community
- * Edition) runtime helpers to convert between a parsed `XLSX.WorkBook` and the
- * app's `WorkbookModel` / `SheetModel` / `Cell` shapes.
+ * Pure TypeScript: no DOM, no Univer. Uses ExcelJS to convert between a loaded
+ * `ExcelJS.Workbook` and the app's `WorkbookModel` / `SheetModel` / `Cell`
+ * shapes. Unlike SheetJS CE (which only round-trips the number format), ExcelJS
+ * reads AND writes the full common style set: font bold/italic/color, number
+ * format, solid fill, alignment (horizontal/vertical) and borders.
  *
  * Row semantics (shared with `./workbookModel`): `rows` is a 0-indexed
- * `Cell[][]`, so `rows[r][c]` maps to Excel cell at row `r + 1`, column `c`.
+ * `Cell[][]`, so `rows[r][c]` maps to the Excel cell at row `r + 1`, column
+ * `c + 1`.
  *
  * # Styles
  *
  * `Cell.c` (`CellStyle`) is mapped to Univer `IStyleData` (Univer UI) and to
- * SheetJS `cell.s`/`cell.z` (xlsx import/export).
+ * ExcelJS `cell.style` (xlsx import/export). `modelToUniver` / `univerToModel`
+ * map `CellStyle` <-> `IStyleData` (bold `bl`, italic `it`, number format
+ * `n.pattern`, font colour `cl`, fill `bg`, alignment `ht`/`vt`, border `bd`).
  *
- * IMPORTANT (verified against SheetJS 0.18.5 CE at runtime, see task report):
- * the Community Edition exposes only the *number format* (`cell.z`) on write
- * and only the *fill* object on read (`cell.s`). It cannot write font
- * bold/italic/color, fill, alignment or borders back into the .xlsx, and it
- * does not surface font/alignment/border when reading. The `cell.s` object we
- * build in `modelToSheetJS` is best-effort: a compliant writer would use it,
- * but SheetJS CE drops it. The Univer round-trip preserves the full style set.
+ * # Color convention
+ *
+ * The app's canonical colour for `CellStyle.color` / `.fill` is 6-digit
+ * `#RRGGBB` (see `normalizeColor`). Univer uses the same `#RRGGBB` for
+ * `cl.rgb` / `bg.rgb`. ExcelJS stores colours as 8-digit ARGB (`FFRRGGBB`);
+ * we convert symmetrically: `#RRGGBB` -> `FFRRGGBB` on write (`toExcelJSArgb`)
+ * and ARGB -> `#RRGGBB` on read (`normalizeColor` drops the alpha). Borders are
+ * written as a thin black line (`FF000000`).
  */
 
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
+import type {
+  Workbook as ExcelWorkbook,
+  Worksheet as ExcelWorksheet,
+  Cell as ExcelCell,
+  Style as ExcelStyle,
+  Font as ExcelFont,
+  Alignment as ExcelAlignment,
+  Borders as ExcelBorders,
+  Border,
+  FillPattern,
+} from "exceljs";
 import { LocaleType, HorizontalAlign, VerticalAlign, BorderStyleTypes } from "@univerjs/presets";
 import type { IWorkbookData, IWorksheetData, ICellData, IStyleData } from "@univerjs/presets";
 import type { WorkbookModel, SheetModel, Cell, CellStyle } from "./workbookModel";
@@ -36,7 +53,8 @@ const hex2 = (n: number) => n.toString(16).padStart(2, "0").toUpperCase();
 /**
  * Normalize any incoming color to `#RRGGBB`. Accepts `#RRGGBB`, raw `RRGGBB`,
  * 8-digit `AARRGGBB` (alpha dropped) and `rgb(r,g,b)` / `rgba(r,g,b,...)`.
- * Used symmetrically: SheetJS reads raw `RRGGBB`, Univer writes `#RRGGBB`.
+ * Used symmetrically: ExcelJS reads 8-digit `AARRGGBB`, Univer reads
+ * `#RRGGBB`/`RRGGBB`.
  */
 export function normalizeColor(value?: string | null | undefined | void): string | undefined {
   if (!value) return undefined;
@@ -51,10 +69,10 @@ export function normalizeColor(value?: string | null | undefined | void): string
   return `#${s.toUpperCase()}`;
 }
 
-/** `#RRGGBB` -> raw `RRGGBB` for SheetJS `color.rgb` (no leading `#`). */
-function toSheetJSRgb(color?: string): string | undefined {
+/** `#RRGGBB` (model/Univer canonical) -> 8-digit ARGB `FFRRGGBB` for ExcelJS. */
+function toExcelJSArgb(color?: string): string | undefined {
   const n = normalizeColor(color);
-  return n ? n.slice(1) : undefined;
+  return n ? `FF${n.slice(1)}` : undefined;
 }
 
 /* ------------------------------------------------------------------ */
@@ -292,93 +310,123 @@ export function univerToModel(data: IWorkbookData): WorkbookModel {
 }
 
 /* ------------------------------------------------------------------ */
-/* SheetJS <-> CellStyle                                              */
+/* ExcelJS <-> CellStyle                                              */
 /* ------------------------------------------------------------------ */
 
-/** Drop trailing rows that are entirely empty (every value null/undefined). */
-function dropEmptyTrailingRows(aoa: unknown[][]): unknown[][] {
-  let end = aoa.length;
-  while (end > 0) {
-    const row = aoa[end - 1];
-    const empty = row.every((v) => v == null);
-    if (!empty) break;
-    end--;
-  }
-  return aoa.slice(0, end);
-}
-
 /**
- * Read a SheetJS cell's number format (`cell.z`) and fill (`cell.s`) into a
- * `CellStyle`. SheetJS CE 0.18.5 exposes only these two style fields on the
- * read path; font bold/italic/color, alignment and borders are not surfaced.
+ * Read an ExcelJS cell's `style` into a `CellStyle`. ExcelJS surfaces the full
+ * common style set on read: font bold/italic/color (`font.color.argb`),
+ * number format (`numFmt`), solid fill (`fill.fgColor.argb`), alignment
+ * (`alignment.horizontal` / `.vertical`) and borders (`border.<side>.style`).
  */
-function sheetCellToStyle(sc: XLSX.CellObject): Cell["c"] | undefined {
+function excelCellToStyle(style: Partial<ExcelStyle>): Cell["c"] | undefined {
   const out: NonNullable<Cell["c"]> = {};
-  if (typeof sc.z === "string" && sc.z.length > 0) out.numFmt = sc.z;
-  const s = sc.s as
-    | { patternType?: string; fgColor?: { rgb?: string }; bgColor?: { rgb?: string } }
-    | undefined;
-  if (s?.patternType === "solid" && s.fgColor?.rgb) {
-    const fill = normalizeColor(s.fgColor.rgb);
-    if (fill) out.fill = fill;
+  if (style.font?.bold) out.bold = true;
+  if (style.font?.italic) out.italic = true;
+  const color = normalizeColor(style.font?.color?.argb);
+  if (color) out.color = color;
+  if (typeof style.numFmt === "string" && style.numFmt.length > 0) out.numFmt = style.numFmt;
+
+  const fill = style.fill as FillPattern | undefined;
+  if (fill?.type === "pattern") {
+    const fillColor = normalizeColor(fill.fgColor?.argb);
+    if (fillColor) out.fill = fillColor;
   }
+
+  const h = style.alignment?.horizontal;
+  if (h === "left" || h === "center" || h === "right") out.align = h;
+  const v = style.alignment?.vertical;
+  if (v === "top" || v === "middle" || v === "bottom") out.valign = v;
+
+  const border = style.border;
+  if (border) {
+    const b: NonNullable<Cell["c"]>["border"] = {};
+    if (border.top?.style) b.top = true;
+    if (border.bottom?.style) b.bottom = true;
+    if (border.left?.style) b.left = true;
+    if (border.right?.style) b.right = true;
+    if (Object.keys(b).length > 0) out.border = b;
+  }
+
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** Trim trailing rows where every cell is empty (no value, no formula). */
-function trimEmptyTrailingRows(rows: Cell[][]): Cell[][] {
-  let end = rows.length;
-  while (end > 0 && rows[end - 1].every(isEmptyCell)) end--;
-  return rows.slice(0, end);
+/**
+ * Read an ExcelJS cell into a model `Cell`. A formula cell (`cell.formula`
+ * non-empty, or `cell.value` an object with `formula`) is read as `{ f, v }`
+ * where `f` is the `=`-prefixed formula and `v` is the cached result (or null).
+ * A plain cell is read as `{ v }`. Style maps via `excelCellToStyle`.
+ */
+function excelCellToModel(cell: ExcelCell): Cell {
+  let v: unknown = null;
+  let f: string | undefined;
+  const formula = cell.formula;
+  if (formula && formula.length > 0) {
+    f = `=${formula}`;
+    v = cell.result ?? null;
+  } else {
+    v = cell.value ?? null;
+  }
+  const out: Cell = { v };
+  if (f) out.f = f;
+  const c = excelCellToStyle(cell.style);
+  if (c) out.c = c;
+  return out;
 }
 
 /**
- * Read a sheet into a `Cell[][]` grid, reading each cell's value plus any
- * style the parser exposed (number format / fill). Empty trailing rows are
- * dropped.
+ * Read a worksheet's used range into a `Cell[][]` grid, reading each cell's
+ * value/formula plus its full style. `rowCount`/`columnCount` are the
+ * dimension bounds (they include style-only and gapped cells), and empty
+ * trailing rows/columns are dropped via `trimGrid`.
  */
-function readSheetCells(ws: XLSX.WorkSheet): Cell[][] {
-  const ref = ws["!ref"];
-  if (!ref) return [];
-  const range = XLSX.utils.decode_range(ref);
+function readSheetCells(ws: ExcelWorksheet): Cell[][] {
+  const rowCount = ws.rowCount;
+  const columnCount = ws.columnCount;
   const rows: Cell[][] = [];
-  for (let r = range.s.r; r <= range.e.r; r++) {
+  for (let r = 1; r <= rowCount; r++) {
     const row: Cell[] = [];
-    for (let c = range.s.c; c <= range.e.c; c++) {
-      const key = XLSX.utils.encode_cell({ r, c });
-      const sc = ws[key];
-      if (!sc) {
-        row.push({ v: null });
-        continue;
-      }
-      const cell: Cell = { v: sc.v ?? null };
-      const style = sheetCellToStyle(sc);
-      if (style) cell.c = style;
-      row.push(cell);
+    for (let c = 1; c <= columnCount; c++) {
+      row.push(excelCellToModel(ws.getCell(r, c)));
     }
     rows.push(row);
   }
-  return trimEmptyTrailingRows(rows);
+  return trimGrid(rows);
 }
 
 /**
- * Read an `XLSX.WorkBook` into a `WorkbookModel` (normalized `model`) plus the
- * raw `imported` sheets. Both share the same row order and cell positions; a
- * value is wrapped as `{ v }` with an optional `c` style (numFmt / fill). Empty
- * trailing rows are dropped.
- *
- * NOTE: `sheet_to_json` drops `cell.z`/`cell.s`, so styles are read by walking
- * the worksheet's cells directly. Values/formulas are unchanged.
+ * Read a worksheet's used range into a raw `unknown[][]` grid of values (for
+ * `buildValidationReport`). Formula cells unwrap to their cached result.
  */
-export function sheetJSToModel(
-  wb: XLSX.WorkBook
+export function readSheetValues(ws: ExcelWorksheet): unknown[][] {
+  const rowCount = ws.rowCount;
+  const columnCount = ws.columnCount;
+  const rows: unknown[][] = [];
+  for (let r = 1; r <= rowCount; r++) {
+    const row: unknown[] = [];
+    for (let c = 1; c <= columnCount; c++) {
+      const cell = ws.getCell(r, c);
+      const formula = cell.formula;
+      row.push(formula && formula.length > 0 ? (cell.result ?? null) : (cell.value ?? null));
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * Read a loaded `ExcelJS.Workbook` into a `WorkbookModel` (normalized `model`)
+ * plus the raw `imported` sheets. Both share the same row order and cell
+ * positions; a cell is `{ v }` (plus optional `f` formula and `c` style).
+ * Empty trailing rows/columns are dropped.
+ */
+export function excelJSToModel(
+  wb: ExcelWorkbook
 ): { model: WorkbookModel; imported: SheetModel[] } {
-  const names = wb.SheetNames ?? [];
-  const imported: SheetModel[] = names.map((name) => {
-    const ws = wb.Sheets[name];
-    const rows = readSheetCells(ws);
-    return { name, rows };
-  });
+  const imported: SheetModel[] = wb.worksheets.map((ws) => ({
+    name: ws.name,
+    rows: readSheetCells(ws),
+  }));
 
   const model: WorkbookModel = {
     sheets: imported,
@@ -388,15 +436,11 @@ export function sheetJSToModel(
   return { model, imported };
 }
 
-/** Build a best-effort SheetJS `cell.s` + `cell.z` from a `CellStyle`.
- *  SheetJS CE only honours `cell.z`; `cell.s` is ignored on write (see module
- *  comment) but is kept so a style-capable writer preserves it. */
-function cellStyleToSheetJS(style: CellStyle): { z?: string; s?: Record<string, unknown> } {
-  const out: { z?: string; s?: Record<string, unknown> } = {};
-  if (typeof style.numFmt === "string" && style.numFmt.length > 0) out.z = style.numFmt;
+/** Build an ExcelJS `style` object from a `CellStyle`. */
+function cellStyleToExcelJS(style: CellStyle): Partial<ExcelStyle> {
+  const out: Partial<ExcelStyle> = {};
 
-  const s: Record<string, unknown> = {};
-  const font: Record<string, unknown> = {};
+  const font: Partial<ExcelFont> = {};
   let hasFont = false;
   if (style.bold) {
     font.bold = true;
@@ -406,67 +450,80 @@ function cellStyleToSheetJS(style: CellStyle): { z?: string; s?: Record<string, 
     font.italic = true;
     hasFont = true;
   }
-  const color = toSheetJSRgb(style.color);
+  const color = toExcelJSArgb(style.color);
   if (color) {
-    font.color = { rgb: color };
+    font.color = { argb: color };
     hasFont = true;
   }
-  if (hasFont) s.font = font;
+  if (hasFont) out.font = font;
 
-  const fill = toSheetJSRgb(style.fill);
-  if (fill) s.fill = { patternType: "solid", fgColor: { rgb: fill } };
+  if (typeof style.numFmt === "string" && style.numFmt.length > 0) out.numFmt = style.numFmt;
 
-  const alignment: Record<string, unknown> = {};
-  let hasAlign = false;
-  if (style.align) {
-    alignment.horizontal = style.align;
-    hasAlign = true;
+  if (style.fill) {
+    const fg = toExcelJSArgb(style.fill);
+    if (fg) out.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fg } };
   }
-  if (style.valign) {
-    alignment.vertical = style.valign;
-    hasAlign = true;
+
+  if (style.align || style.valign) {
+    const alignment: Partial<ExcelAlignment> = {};
+    if (style.align) alignment.horizontal = style.align;
+    if (style.valign) alignment.vertical = style.valign;
+    out.alignment = alignment;
   }
-  if (hasAlign) s.alignment = alignment;
 
   if (style.border) {
-    const border: Record<string, unknown> = {};
-    const side = { style: "thin", color: { rgb: "FF000000" } };
+    const border: Partial<ExcelBorders> = {};
+    const side: Border = { style: "thin", color: { argb: "FF000000" } };
     if (style.border.top) border.top = side;
     if (style.border.bottom) border.bottom = side;
     if (style.border.left) border.left = side;
     if (style.border.right) border.right = side;
-    if (Object.keys(border).length > 0) s.border = border;
+    if (Object.keys(border).length > 0) out.border = border;
   }
 
-  if (Object.keys(s).length > 0) out.s = s;
   return out;
 }
 
 /**
- * Build an `XLSX.WorkBook` from a `WorkbookModel`. Cells whose formula `f`
- * starts with `=` are written as formula cells (`{ f }`); all other cells are
- * written as their value `v`. Cell styles (`c`) are written as `cell.z`
- * (number format, which SheetJS CE preserves) plus a best-effort `cell.s`.
+ * Build an `ExcelJS.Workbook` from a `WorkbookModel`. Cells whose formula `f`
+ * starts with `=` are written as formula cells `{ formula, result }` (the `=`
+ * is stripped, matching ExcelJS); all other cells are written as their value
+ * `v`. A cell is written only when it has a value, a formula, or a style (so
+ * fully-empty model cells don't bloat the file). Cell styles (`c`) are written
+ * to `cell.style` (font/numFmt/fill/alignment/border) via `cellStyleToExcelJS`.
  */
-export function modelToSheetJS(model: WorkbookModel): XLSX.WorkBook {
-  const wb = XLSX.utils.book_new();
+export function modelToExcelJS(model: WorkbookModel): ExcelWorkbook {
+  const wb = new ExcelJS.Workbook();
   for (const sheet of model.sheets) {
-    const aoa = sheet.rows.map((row) =>
-      row.map((cell): unknown => (cell.f && cell.f.startsWith("=") ? { f: cell.f } : cell.v))
-    );
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    const ws = wb.addWorksheet(sheet.name);
     sheet.rows.forEach((row, r) => {
       row.forEach((cell, c) => {
-        if (!cell.c) return;
-        const key = XLSX.utils.encode_cell({ r, c });
-        const sc = ws[key];
-        if (!sc) return;
-        const { z, s } = cellStyleToSheetJS(cell.c);
-        if (z != null) sc.z = z;
-        if (s) sc.s = s;
+        const hasContent =
+          cell.v != null || (typeof cell.f === "string" && cell.f.length > 0) || !!cell.c;
+        if (!hasContent) return;
+        const xcell = ws.getCell(r + 1, c + 1);
+        if (typeof cell.f === "string" && cell.f.startsWith("=")) {
+          const v = cell.v;
+          const result =
+            typeof v === "number" || typeof v === "string" || typeof v === "boolean" ? v : undefined;
+          xcell.value = { formula: cell.f.slice(1), result };
+        } else {
+          const v = cell.v;
+          let val: ExcelJS.CellValue = null;
+          if (v != null) {
+            if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") {
+              val = v;
+            } else if (v instanceof Date) {
+              val = v;
+            } else {
+              val = String(v);
+            }
+          }
+          xcell.value = val;
+        }
+        if (cell.c) xcell.style = cellStyleToExcelJS(cell.c);
       });
     });
-    XLSX.utils.book_append_sheet(wb, ws, sheet.name);
   }
   return wb;
 }

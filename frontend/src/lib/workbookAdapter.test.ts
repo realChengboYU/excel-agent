@@ -1,6 +1,6 @@
-import { modelToUniver, univerToModel, modelToSheetJS, sheetJSToModel } from "./workbookAdapter";
+import { modelToUniver, univerToModel, modelToExcelJS, excelJSToModel } from "./workbookAdapter";
 import type { WorkbookModel } from "./workbookModel";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 
 describe("modelToUniver / univerToModel", () => {
   it("round-trips a 2x2 model into univer data and back", () => {
@@ -129,33 +129,111 @@ describe("modelToUniver / univerToModel", () => {
       border: { top: true, bottom: true, left: true, right: true },
     });
   });
+});
 
-  it("sheetJSToModel reads number format and fill from worksheet cells", () => {
-    const ws = XLSX.utils.aoa_to_sheet([[12345.678]]);
-    ws["A1"].z = "#,##0.00";
-    // SheetJS CE surfaces the fill object on `cell.s` when cellStyles is on.
-    ws["A1"].s = { patternType: "solid", fgColor: { rgb: "FFFF00" } };
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Data");
-    const { model } = sheetJSToModel(wb);
+describe("ExcelJS <-> WorkbookModel", () => {
+  it("excelJSToModel reads number format and fill from worksheet cells", () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Data");
+    const c = ws.getCell("A1");
+    c.value = 12345.678;
+    c.style = {
+      numFmt: "#,##0.00",
+      fill: { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFF00" } },
+    };
+    const { model } = excelJSToModel(wb);
     expect(model.sheets[0].rows[0][0].v).toBe(12345.678);
     expect(model.sheets[0].rows[0][0].c).toEqual({ numFmt: "#,##0.00", fill: "#FFFF00" });
   });
 
-  it("model -> SheetJS write -> read-back preserves the number format", () => {
+  it("model -> ExcelJS write -> read-back preserves the number format", async () => {
     const model: WorkbookModel = {
       activeSheet: 0,
       sheets: [
         { name: "S", rows: [[{ v: 12345.678, c: { numFmt: "#,##0.00" } }]] },
       ],
     };
-    const wb = modelToSheetJS(model);
-    const buf = XLSX.write(wb, { type: "buffer", cellStyles: true });
-    const wb2 = XLSX.read(buf, { type: "buffer", cellStyles: true });
-    const { model: back } = sheetJSToModel(wb2);
-    // SheetJS CE 0.18.5 writes only the number format into the file; the
-    // best-effort `cell.s` (font/fill/border/alignment) is dropped by CE.
+    const wb = modelToExcelJS(model);
+    const buf = await wb.xlsx.writeBuffer();
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(buf);
+    const { model: back } = excelJSToModel(wb2);
     expect(back.sheets[0].rows[0][0].v).toBe(12345.678);
     expect(back.sheets[0].rows[0][0].c?.numFmt).toBe("#,##0.00");
+  });
+
+  it("model -> ExcelJS write -> read-back preserves a full CellStyle (bold/italic/numFmt/color/fill/align/valign/border)", async () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "Full",
+          rows: [
+            [
+              {
+                v: 12345.678,
+                c: {
+                  bold: true,
+                  italic: true,
+                  numFmt: "#,##0.00",
+                  color: "#FF0000",
+                  fill: "#FFFF00",
+                  align: "center",
+                  valign: "middle",
+                  border: { top: true, bottom: true, left: true, right: true },
+                },
+              },
+            ],
+          ],
+        },
+      ],
+    };
+
+    const wb = modelToExcelJS(model);
+    const buf = await wb.xlsx.writeBuffer();
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(buf);
+
+    const { model: back } = excelJSToModel(wb2);
+    const cell = back.sheets[0].rows[0][0];
+    expect(cell.v).toBe(12345.678);
+    expect(cell.c).toEqual({
+      bold: true,
+      italic: true,
+      numFmt: "#,##0.00",
+      color: "#FF0000",
+      fill: "#FFFF00",
+      align: "center",
+      valign: "middle",
+      border: { top: true, bottom: true, left: true, right: true },
+    });
+  });
+
+  it("model -> ExcelJS write -> read-back preserves values and formulas", async () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "Data",
+          rows: [
+            [{ v: "Name" }, { v: "Age" }],
+            [{ v: 10, f: "=B1+1" }, { v: 36 }],
+          ],
+        },
+      ],
+    };
+
+    const wb = modelToExcelJS(model);
+    const buf = await wb.xlsx.writeBuffer();
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(buf);
+
+    const { model: back } = excelJSToModel(wb2);
+    const sheet = back.sheets[0];
+    expect(sheet.rows[0][0].v).toBe("Name");
+    expect(sheet.rows[0][1].v).toBe("Age");
+    expect(sheet.rows[1][0].f).toBe("=B1+1");
+    expect(sheet.rows[1][0].v).toBe(10); // cached result survives
+    expect(sheet.rows[1][1].v).toBe(36);
   });
 });
