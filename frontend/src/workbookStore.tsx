@@ -9,6 +9,7 @@
  */
 
 import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import type { FUniver } from "@univerjs/presets";
 import type { WorkbookModel } from "./lib/workbookModel";
 import type { ExcelWorkbookHandle } from "./components/ExcelWorkbook";
 
@@ -30,15 +31,22 @@ interface WorkbookContextValue {
   model: WorkbookModel;
   setModel: (model: WorkbookModel) => void;
   handleRef: React.RefObject<ExcelWorkbookHandle | null>;
+  /** Live Univer facade, exposed once the grid mounts (used for undo/redo/find-replace/auto-fit). */
+  univerApi: FUniver | null;
+  setUniverApi: (api: FUniver) => void;
 }
 
 const WorkbookContext = createContext<WorkbookContextValue | null>(null);
 
 export function WorkbookProvider({ children }: { children: ReactNode }) {
   const [model, setModel] = useState<WorkbookModel>(initialModel);
+  const [univerApi, setUniverApi] = useState<FUniver | null>(null);
   const handleRef = useRef<ExcelWorkbookHandle | null>(null);
 
-  const value = useMemo(() => ({ model, setModel, handleRef }), [model]);
+  const value = useMemo(
+    () => ({ model, setModel, handleRef, univerApi, setUniverApi }),
+    [model, univerApi]
+  );
 
   return <WorkbookContext.Provider value={value}>{children}</WorkbookContext.Provider>;
 }
