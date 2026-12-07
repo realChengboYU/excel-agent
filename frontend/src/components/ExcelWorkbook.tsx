@@ -14,7 +14,7 @@
  * formulas stop recalculating.
  */
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { createUniver } from "@univerjs/presets";
 import type { FUniver, IDisposable } from "@univerjs/presets";
 import { LocaleType } from "@univerjs/presets";
@@ -42,6 +42,7 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
   function ExcelWorkbook({ model, onReady, onModelChange }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const apiRef = useRef<FUniver | null>(null);
+    const [mountError, setMountError] = useState<string | null>(null);
 
     // Keep the latest model + callbacks in refs so the mount effect (which runs
     // once) always sees fresh values without re-creating the Univer instance.
@@ -56,51 +57,65 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
       const container = containerRef.current;
       if (!container) return;
 
-      const { univer, univerAPI } = createUniver({
-        locale: LocaleType.ZH_CN,
-        locales: { [LocaleType.ZH_CN]: SheetsCoreZhCN },
-        presets: [
-          UniverSheetsCorePreset({ container, sheets: { enableFillHandle: true } }),
-          UniverSheetsSortPreset(),
-          UniverSheetsFilterPreset(),
-          UniverSheetsFindReplacePreset(),
-        ],
-      });
+      let univer: ReturnType<typeof createUniver>["univer"] | null = null;
+      let disposables: IDisposable[] = [];
 
-      // Create the workbook from the model we were mounted with.
-      apiRef.current = univerAPI;
-      univerAPI.createWorkbook(modelToUniver(modelRef.current));
-      onReadyRef.current?.(univerAPI);
+      try {
+        const created = createUniver({
+          locale: LocaleType.ZH_CN,
+          locales: { [LocaleType.ZH_CN]: SheetsCoreZhCN },
+          presets: [
+            UniverSheetsCorePreset({ container, sheets: { enableFillHandle: true } }),
+            UniverSheetsSortPreset(),
+            UniverSheetsFilterPreset(),
+            UniverSheetsFindReplacePreset(),
+          ],
+        });
+        univer = created.univer;
+        const { univerAPI } = created;
 
-      const rebuild = () => {
-        try {
-          const wb = univerAPI.getActiveWorkbook();
-          if (!wb) return;
-          const next = univerToModel(wb.save());
-          const sheets = wb.getSheets();
-          const active = wb.getActiveSheet();
-          const activeIndex = sheets.findIndex((s) => s.getSheetId() === active?.getSheetId());
-          next.activeSheet = Math.max(0, activeIndex);
-          onModelChangeRef.current?.(next);
-        } catch (err) {
-          // Keep the grid alive even if a single rebuild fails.
-          console.error("ExcelWorkbook: failed to rebuild model from Univer", err);
-        }
-      };
+        // Create the workbook from the model we were mounted with.
+        apiRef.current = univerAPI;
+        univerAPI.createWorkbook(modelToUniver(modelRef.current));
+        onReadyRef.current?.(univerAPI);
 
-      const disposables: IDisposable[] = [
-        univerAPI.addEvent(univerAPI.Event.SheetValueChanged, rebuild),
-        univerAPI.addEvent(univerAPI.Event.ActiveSheetChanged, rebuild),
-        univerAPI.addEvent(univerAPI.Event.SheetCreated, rebuild),
-        univerAPI.addEvent(univerAPI.Event.SheetDeleted, rebuild),
-        univerAPI.addEvent(univerAPI.Event.SheetNameChanged, rebuild),
-      ];
+        const rebuild = () => {
+          try {
+            const wb = univerAPI.getActiveWorkbook();
+            if (!wb) return;
+            const next = univerToModel(wb.save());
+            const sheets = wb.getSheets();
+            const active = wb.getActiveSheet();
+            const activeIndex = sheets.findIndex((s) => s.getSheetId() === active?.getSheetId());
+            next.activeSheet = Math.max(0, activeIndex);
+            onModelChangeRef.current?.(next);
+          } catch (err) {
+            // Keep the grid alive even if a single rebuild fails.
+            console.error("ExcelWorkbook: failed to rebuild model from Univer", err);
+          }
+        };
 
-      return () => {
-        for (const d of disposables) d?.dispose?.();
-        univer.dispose();
+        disposables = [
+          univerAPI.addEvent(univerAPI.Event.SheetValueChanged, rebuild),
+          univerAPI.addEvent(univerAPI.Event.ActiveSheetChanged, rebuild),
+          univerAPI.addEvent(univerAPI.Event.SheetCreated, rebuild),
+          univerAPI.addEvent(univerAPI.Event.SheetDeleted, rebuild),
+          univerAPI.addEvent(univerAPI.Event.SheetNameChanged, rebuild),
+        ];
+
+        return () => {
+          for (const d of disposables) d?.dispose?.();
+          univer?.dispose();
+          apiRef.current = null;
+        };
+      } catch (err) {
+        // Without an error boundary, an uncaught throw on mount would blank the
+        // whole app. Surface a fallback state instead so the page stays alive.
+        console.error("ExcelWorkbook: failed to initialize Univer", err);
+        univer?.dispose();
         apiRef.current = null;
-      };
+        setMountError(err instanceof Error ? err.message : String(err));
+      }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -110,13 +125,30 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
         applyModel(m: WorkbookModel) {
           const api = apiRef.current;
           if (!api) return;
-          const wb = api.getActiveWorkbook();
-          if (wb) api.disposeUnit(wb.getId());
-          api.createWorkbook(modelToUniver(m));
+          try {
+            const wb = api.getActiveWorkbook();
+            if (wb) api.disposeUnit(wb.getId());
+            api.createWorkbook(modelToUniver(m));
+          } catch (err) {
+            // If createWorkbook throws after disposeUnit, the grid is left empty
+            // without unwinding — surface the error instead of silently blanking.
+            console.error("ExcelWorkbook: failed to apply model", err);
+            setMountError(err instanceof Error ? err.message : String(err));
+          }
         },
       }),
       []
     );
+
+    if (mountError) {
+      return (
+        <div className="excel-workbook">
+          <div role="alert" className="excel-workbook-error">
+            Spreadsheet grid failed to load: {mountError}
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="excel-workbook">

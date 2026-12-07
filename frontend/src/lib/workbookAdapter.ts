@@ -10,6 +10,7 @@
  */
 
 import * as XLSX from "xlsx";
+import { LocaleType } from "@univerjs/presets";
 import type { IWorkbookData, IWorksheetData, ICellData, IStyleData } from "@univerjs/presets";
 import type { WorkbookModel, SheetModel, Cell } from "./workbookModel";
 
@@ -84,7 +85,7 @@ export function modelToUniver(model: WorkbookModel): IWorkbookData {
     id: workbookId,
     name: "Workbook",
     appVersion: "1.6.3",
-    locale: "zhCN" as IWorkbookData["locale"], // LocaleType.ZH_CN
+    locale: LocaleType.ZH_CN,
     styles,
     sheetOrder,
     sheets,
@@ -114,6 +115,27 @@ function trimGrid(rows: Cell[][]): Cell[][] {
 }
 
 /**
+ * Resolve a cell's Univer style reference (`cd.s`) into the app's `Cell.c`.
+ *
+ * Univer's `ICellData.s` is `IStyleData | string`: `modelToUniver` writes an
+ * inline `IStyleData` object, while the live engine's snapshot serializer
+ * (`wb.save()`) stores a style-id string that points into the workbook-level
+ * `styles` map. Handle both. Read back the fields the model carries — bold
+ * (`bl`) and number format (`n.pattern`).
+ */
+function styleToCellStyle(
+  s: IStyleData | string | null | undefined | void,
+  styles: Record<string, IStyleData | null | undefined | void>
+): Cell["c"] | undefined {
+  const style = typeof s === "string" ? styles[s] : s;
+  if (!style) return undefined;
+  const out: NonNullable<Cell["c"]> = {};
+  if (style.bl) out.bold = Boolean(style.bl);
+  if (style.n?.pattern) out.numFmt = style.n.pattern;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
  * Convert a Univer `IWorkbookData` snapshot back into a `WorkbookModel`.
  *
  * Reads each sheet's `cellData` matrix back into `Cell[][]` rows and trims
@@ -122,6 +144,7 @@ function trimGrid(rows: Cell[][]): Cell[][] {
  * should set it on the returned model (the live `ExcelWorkbook` does so).
  */
 export function univerToModel(data: IWorkbookData): WorkbookModel {
+  const styles = data.styles ?? {};
   const sheets: SheetModel[] = data.sheetOrder.map((sheetId) => {
     const ws = data.sheets[sheetId];
     const name = ws?.name ?? sheetId;
@@ -138,7 +161,10 @@ export function univerToModel(data: IWorkbookData): WorkbookModel {
         if (!cd) {
           row.push({ v: null });
         } else {
-          row.push({ v: cd.v ?? null, f: cd.f ?? undefined });
+          const style = styleToCellStyle(cd.s, styles);
+          const cell: Cell = { v: cd.v ?? null, f: cd.f ?? undefined };
+          if (style) cell.c = style;
+          row.push(cell);
         }
       }
       rows.push(row);

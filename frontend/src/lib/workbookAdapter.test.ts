@@ -47,4 +47,25 @@ describe("modelToUniver / univerToModel", () => {
     const back = univerToModel(modelToUniver(model));
     expect(back.sheets[0].rows[0][0].v).toBe(42);
   });
+
+  it("preserves cell style (bold + numFmt) through round-trip", () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "Styling",
+          rows: [[{ v: 12345, c: { bold: true, numFmt: "#,##0" } }]],
+        },
+      ],
+    };
+
+    // Write side: model `c` -> Univer `s` (bl = bold, n = number-format).
+    const data = modelToUniver(model);
+    const cell = data.sheets["sheet-1"]?.cellData?.[0]?.[0];
+    expect(cell?.s).toEqual({ bl: 1, n: { pattern: "#,##0" } });
+
+    // Read side: Univer `s` -> model `c` so the style survives.
+    const back = univerToModel(data);
+    expect(back.sheets[0].rows[0][0].c).toEqual({ bold: true, numFmt: "#,##0" });
+  });
 });
