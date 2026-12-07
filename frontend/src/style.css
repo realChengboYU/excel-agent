@@ -92,6 +92,26 @@ body {
   min-height: 0;
 }
 
+/* ---- Univer ExcelWorkbook region ---- */
+.excel-workbook {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* The DOM node Univer mounts into; it must have a definite height so the
+   sheet grid sizes itself. */
+.excel-workbook-container {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
 /* ====================================================================
    Data grid
    ==================================================================== */
