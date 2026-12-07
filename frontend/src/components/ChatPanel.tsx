@@ -6,37 +6,20 @@ import {
   MessagePrimitive,
   ComposerPrimitive,
   groupPartByType,
+  useAuiState,
 } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 
-import { useTable } from "../store";
-import type { AgentAction } from "../lib/table";
+import { useWorkbook } from "../workbookStore";
+import { applyAgentActions, type AgentAction } from "../lib/workbookModel";
+import { buildAgentSnapshot, normalizeAgentAction } from "../lib/agent";
 
 /* ------------------------------------------------------------------ */
-/* Map the agent's tool calls to table actions and apply them.         */
+/* Map the agent's tool calls to model actions and apply them.         */
 /* ------------------------------------------------------------------ */
-function normalizeToolCall(name: string, args: Record<string, unknown>): AgentAction | null {
-  if (name === "edit_cell" && typeof args.row_id === "string") {
-    return { type: "edit_cell", rowId: args.row_id, column: String(args.column ?? ""), value: args.value };
-  }
-  if (name === "add_row" && args.row && typeof args.row === "object") {
-    return { type: "add_row", row: args.row as Record<string, unknown> };
-  }
-  if (name === "delete_row" && typeof args.row_id === "string") {
-    return { type: "delete_row", rowId: args.row_id };
-  }
-  if (name === "sort" && typeof args.column === "string") {
-    return { type: "sort", column: args.column, direction: args.direction === "desc" ? "desc" : "asc" };
-  }
-  if (name === "filter" && typeof args.column === "string") {
-    return { type: "filter", column: args.column, value: args.value };
-  }
-  return null;
-}
-
 function ApplyToolCalls() {
   const toolCalls = useLangChainToolCalls();
-  const { applyActions } = useTable();
+  const { model, handleRef } = useWorkbook();
   const appliedIds = useRef<Set<string | undefined>>(new Set());
 
   useEffect(() => {
@@ -45,11 +28,14 @@ function ApplyToolCalls() {
       const id = (tc as { id?: string }).id;
       if (appliedIds.current.has(id)) continue;
       appliedIds.current.add(id);
-      const action = normalizeToolCall(tc.name, tc.args);
+      const action = normalizeAgentAction(tc.name, tc.args as Record<string, unknown>);
       if (action) actions.push(action);
     }
-    if (actions.length > 0) applyActions(actions);
-  }, [toolCalls, applyActions]);
+    if (actions.length > 0) {
+      const result = applyAgentActions(model, actions);
+      if (result.applied > 0) handleRef.current?.applyModel(model);
+    }
+  }, [toolCalls, model, handleRef]);
 
   return null;
 }
@@ -62,7 +48,7 @@ function iconFor(toolName: string): string {
     case "edit_cell": return "✎";
     case "add_row": return "＋";
     case "delete_row": return "🗑";
-    case "sort": return "↕";
+    case "sort_range": return "↕";
     case "filter": return "◐";
     default: return "⚙";
   }
@@ -70,11 +56,11 @@ function iconFor(toolName: string): string {
 
 function describeTool(toolName: string, args: Record<string, unknown>) {
   switch (toolName) {
-    case "edit_cell": return { title: "编辑单元格", detail: `行 ${String(args.row_id ?? "")} 的 ${String(args.column ?? "")} → ${String(args.value ?? "")}` };
-    case "add_row": return { title: "新增一行", detail: args.row ? JSON.stringify(args.row) : "" };
-    case "delete_row": return { title: "删除行", detail: `行 ${String(args.row_id ?? "")}` };
-    case "sort": return { title: "排序", detail: `${String(args.column ?? "")} ${args.direction === "desc" ? "降序" : "升序"}` };
-    case "filter": return { title: "筛选", detail: `${String(args.column ?? "")} = ${String(args.value ?? "")}` };
+    case "edit_cell": return { title: "编辑单元格", detail: `单元格 ${String(args.cell ?? "")} → ${String(args.value ?? "")}（sheet ${String(args.sheet ?? "")}）` };
+    case "add_row": return { title: "新增一行", detail: `在行 ${String(args.at ?? "")} 后插入 ${Array.isArray(args.values) ? JSON.stringify(args.values) : ""}` };
+    case "delete_row": return { title: "删除行", detail: `第 ${String(args.row ?? "")} 行（sheet ${String(args.sheet ?? "")}）` };
+    case "sort_range": return { title: "排序", detail: `${String(args.range ?? "")} 按 ${String(args.column ?? "")} ${args.direction === "desc" ? "降序" : "升序"}` };
+    case "filter": return { title: "筛选", detail: `${String(args.range ?? "")} ${String(args.column ?? "")} = ${String(args.value ?? "")}` };
     default: return { title: toolName, detail: JSON.stringify(args) };
   }
 }
@@ -193,24 +179,27 @@ function EmptyState() {
   );
 }
 
+function HeaderStatus() {
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  return (
+    <div className={`aui-header-status ${isRunning ? "running" : ""}`}>
+      <span className="aui-dot" />
+      {isRunning ? "思考中" : "在线"}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* The chat runtime provider + composer                                */
 /* ------------------------------------------------------------------ */
 export default function ChatPanel() {
-  const { state } = useTable();
+  const { model } = useWorkbook();
   const runtime = useStreamRuntime({
     assistantId: "agent",
     apiUrl: `${window.location.origin}/agent`,
   });
 
-  const snapshot = useMemo(
-    () => ({
-      columns: state.columns.map((c) => c.key),
-      rows: state.allRows,
-      total_rows: state.allRows.length,
-    }),
-    [state]
-  );
+  const snapshot = useMemo(() => buildAgentSnapshot(model), [model]);
 
   const onSend = () => {
     runtime.thread.composer.setRunConfig({ custom: { table: snapshot } });
@@ -223,10 +212,7 @@ export default function ChatPanel() {
       <div className="aui-root">
         <header className="aui-header">
           <div className="aui-header-title">智能体助手</div>
-          <div className={`aui-header-status ${runtime.thread.isRunning ? "running" : ""}`}>
-            <span className="aui-dot" />
-            {runtime.thread.isRunning ? "思考中" : "在线"}
-          </div>
+          <HeaderStatus />
         </header>
 
         <ThreadPrimitive.Root className="aui-thread">
