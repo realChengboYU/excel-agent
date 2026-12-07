@@ -1,4 +1,10 @@
-import { modelToUniver, univerToModel, modelToExcelJS, excelJSToModel } from "./workbookAdapter";
+import {
+  modelToUniver,
+  univerToModel,
+  modelToExcelJS,
+  excelJSToModel,
+  unwrapExcelValue,
+} from "./workbookAdapter";
 import type { WorkbookModel } from "./workbookModel";
 import ExcelJS from "exceljs";
 
@@ -343,5 +349,160 @@ describe("ExcelJS <-> WorkbookModel", () => {
     expect(sheet.rows[1][0].f).toBe("=B1+1");
     expect(sheet.rows[1][0].v).toBe(10); // cached result survives
     expect(sheet.rows[1][1].v).toBe(36);
+  });
+});
+
+describe("unwrapExcelValue (Task 11: no [object Object])", () => {
+  it("returns primitives and Dates as-is and null/undefined as null", () => {
+    expect(unwrapExcelValue(null)).toBeNull();
+    expect(unwrapExcelValue(undefined)).toBeNull();
+    expect(unwrapExcelValue("hello")).toBe("hello");
+    expect(unwrapExcelValue(42)).toBe(42);
+    expect(unwrapExcelValue(true)).toBe(true);
+    const d = new Date("2024-01-15");
+    expect(unwrapExcelValue(d)).toBe(d);
+  });
+
+  it("joins richText runs into a single string", () => {
+    expect(
+      unwrapExcelValue({ richText: [{ text: "a", font: { bold: true } }, { text: "b" }] })
+    ).toBe("ab");
+    expect(unwrapExcelValue({ richText: [] })).toBe("");
+  });
+
+  it("unwraps hyperlink / text wrappers, errors and formula results", () => {
+    expect(unwrapExcelValue({ text: "link", hyperlink: "https://x" })).toBe("link");
+    expect(unwrapExcelValue({ text: "plain", value: 1 })).toBe("plain");
+    expect(unwrapExcelValue({ error: "#DIV/0!" })).toBe("#DIV/0!");
+    expect(unwrapExcelValue({ formula: "A1+B1", result: 7 })).toBe(7);
+    expect(unwrapExcelValue({ formula: "A1+B1", result: null })).toBeNull();
+  });
+
+  it("returns unknown object shapes as-is (fallback)", () => {
+    const raw = { foo: "bar" };
+    expect(unwrapExcelValue(raw)).toBe(raw);
+  });
+});
+
+describe("Task 11: rich-text/hyperlink cells import as strings, not objects", () => {
+  it("imports rich-text and hyperlink cells into primitive string values", () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Rich");
+    ws.getCell("A1").value = { richText: [{ text: "标题", font: { bold: true } }, { text: " 说明" }] };
+    ws.getCell("A2").value = { text: "点我", hyperlink: "https://example.com" };
+    ws.getCell("A3").value = { error: "#REF!" };
+    ws.getCell("A4").value = { formula: "SUM(1,2)", result: 3 };
+
+    const { model } = excelJSToModel(wb);
+    const sheet = model.sheets[0];
+    expect(sheet.rows[0][0].v).toBe("标题 说明");
+    expect(sheet.rows[1][0].v).toBe("点我");
+    expect(sheet.rows[2][0].v).toBe("#REF!");
+    // A4 is a formula cell: `v` is the unwrapped cached result, `f` the formula.
+    expect(sheet.rows[3][0].v).toBe(3);
+    expect(sheet.rows[3][0].f).toBe("=SUM(1,2)");
+  });
+
+  it("never stores a non-primitive cell value (regression guard for [object Object])", () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Mixed");
+    ws.getCell("A1").value = { richText: [{ text: "a" }, { text: "b" }] };
+    ws.getCell("B1").value = { text: "link", hyperlink: "https://x" };
+    ws.getCell("C1").value = 5;
+    ws.getCell("A2").value = { error: "#N/A" };
+    ws.getCell("B2").value = { formula: "1+1", result: 2 };
+
+    const { model } = excelJSToModel(wb);
+    for (const row of model.sheets[0].rows) {
+      for (const cell of row) {
+        if (cell.v == null) continue;
+        const t = typeof cell.v;
+        // No non-primitive objects (Dates are allowed).
+        expect(["string", "number", "boolean"]).toContain(t);
+      }
+    }
+  });
+});
+
+describe("Task 11: column widths / row heights round-trip", () => {
+  it("reads non-default column widths and row heights into the model", () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Layout");
+    ws.getColumn(3).width = 42.375; // 0-based col index 2 ("C")
+    ws.getColumn(4).width = 55.5; // 0-based col index 3 ("D")
+    ws.getRow(2).height = 30; // 0-based row index 1
+    ws.getRow(3).height = 45;
+    ws.getCell("A1").value = "x"; // give it content so the grid isn't empty
+
+    const { model } = excelJSToModel(wb);
+    const sheet = model.sheets[0];
+    expect(sheet.columnWidths?.[2]).toBeCloseTo(42.375, 5);
+    expect(sheet.columnWidths?.[3]).toBeCloseTo(55.5, 5);
+    expect(sheet.rowHeights?.[1]).toBeCloseTo(30, 5);
+    expect(sheet.rowHeights?.[2]).toBeCloseTo(45, 5);
+    expect(sheet.defaultColumnWidth).toBe(9);
+  });
+
+  it("model -> ExcelJS write -> read-back round-trips widths and heights", async () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "Layout",
+          rows: [
+            [{ v: "a" }, { v: "b" }, { v: "c" }],
+            [{ v: 1 }, { v: 2 }, { v: 3 }],
+          ],
+          defaultColumnWidth: 9,
+          defaultRowHeight: 15,
+          columnWidths: { 2: 42.375, 3: 55.5 },
+          rowHeights: { 1: 30, 2: 45 },
+        },
+      ],
+    };
+
+    const wb = modelToExcelJS(model);
+    const buf = await wb.xlsx.writeBuffer();
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(buf);
+
+    const { model: back } = excelJSToModel(wb2);
+    const sheet = back.sheets[0];
+    expect(sheet.columnWidths?.[2]).toBeCloseTo(42.375, 5);
+    expect(sheet.columnWidths?.[3]).toBeCloseTo(55.5, 5);
+    expect(sheet.rowHeights?.[1]).toBeCloseTo(30, 5);
+    expect(sheet.rowHeights?.[2]).toBeCloseTo(45, 5);
+    expect(sheet.defaultColumnWidth).toBe(9);
+    expect(sheet.defaultRowHeight).toBe(15);
+  });
+
+  it("round-trips columnData / rowData / defaults through Univer", () => {
+    const model: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [
+        {
+          name: "U",
+          rows: [[{ v: "x" }]],
+          defaultColumnWidth: 9,
+          defaultRowHeight: 16,
+          columnWidths: { 2: 42.375, 3: 55.5 },
+          rowHeights: { 1: 30 },
+        },
+      ],
+    };
+
+    const data = modelToUniver(model);
+    const sheet = data.sheets["sheet-1"];
+    expect(sheet?.columnData).toEqual({ 2: { w: 42.375 }, 3: { w: 55.5 } });
+    expect(sheet?.rowData).toEqual({ 1: { h: 30 } });
+    expect(sheet?.defaultColumnWidth).toBe(9);
+    expect(sheet?.defaultRowHeight).toBe(16);
+
+    const back = univerToModel(data);
+    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(42.375, 5);
+    expect(back.sheets[0].columnWidths?.[3]).toBeCloseTo(55.5, 5);
+    expect(back.sheets[0].rowHeights?.[1]).toBeCloseTo(30, 5);
+    expect(back.sheets[0].defaultColumnWidth).toBe(9);
+    expect(back.sheets[0].defaultRowHeight).toBe(16);
   });
 });

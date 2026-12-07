@@ -102,6 +102,25 @@ export type SheetModel = {
   filter?: { column: string; value: unknown };
   /** Merged-cell ranges as A1 strings (e.g. `["A1:F1"]`), in file order. */
   merges?: string[];
+  /**
+   * Column widths keyed by **0-based** column index, value = width in
+   * characters. Only non-default widths are stored, so a sheet that uses the
+   * default width everywhere carries an empty/absent map rather than 16384
+   * entries. Set by `excelJSToModel`, written back by `modelToExcelJS`, and
+   * mapped to/from Univer `columnData`.
+   */
+  columnWidths?: Record<number, number>;
+  /**
+   * Row heights keyed by **0-based** row index, value = height in points.
+   * Only rows that differ from the sheet default are stored. Set by
+   * `excelJSToModel`, written back by `modelToExcelJS`, and mapped to/from
+   * Univer `rowData`.
+   */
+  rowHeights?: Record<number, number>;
+  /** Sheet default column width (ExcelJS `defaultColWidth`; fallback 9). */
+  defaultColumnWidth?: number;
+  /** Sheet default row height (ExcelJS `defaultRowHeight`; fallback 15). */
+  defaultRowHeight?: number;
 };
 
 /** A workbook made of sheets, with the active sheet index. */

@@ -331,6 +331,24 @@ export function modelToUniver(model: WorkbookModel): IWorkbookData {
         .map(a1ToRange)
         .filter((r): r is IRange => r !== null);
     }
+    // Column widths / row heights -> Univer `columnData` / `rowData`, plus the
+    // sheet default size, so the imported layout isn't collapsed (Task 11).
+    if (sheet.columnWidths) {
+      const colData: Record<number, { w: number }> = {};
+      for (const [c, w] of Object.entries(sheet.columnWidths)) {
+        colData[Number(c)] = { w };
+      }
+      out.columnData = colData;
+    }
+    if (sheet.rowHeights) {
+      const rowData: Record<number, { h: number }> = {};
+      for (const [r, h] of Object.entries(sheet.rowHeights)) {
+        rowData[Number(r)] = { h };
+      }
+      out.rowData = rowData;
+    }
+    if (sheet.defaultColumnWidth != null) out.defaultColumnWidth = sheet.defaultColumnWidth;
+    if (sheet.defaultRowHeight != null) out.defaultRowHeight = sheet.defaultRowHeight;
 
     sheets[sheetId] = out;
   });
@@ -464,6 +482,25 @@ export function univerToModel(data: IWorkbookData): WorkbookModel {
     const merges = ws?.mergeData?.map(rangeToA1).filter(Boolean) as string[] | undefined;
     const sheet: SheetModel = { name, rows: trimGrid(rows) };
     if (merges?.length) sheet.merges = merges;
+
+    // Read back column widths / row heights / default size from the snapshot so
+    // a model built from Univer keeps the imported layout (Task 11).
+    const columnWidths: Record<number, number> = {};
+    if (ws?.columnData) {
+      for (const [c, col] of Object.entries(ws.columnData)) {
+        if (col?.w != null) columnWidths[Number(c)] = col.w;
+      }
+    }
+    const rowHeights: Record<number, number> = {};
+    if (ws?.rowData) {
+      for (const [r, row] of Object.entries(ws.rowData)) {
+        if (row?.h != null) rowHeights[Number(r)] = row.h;
+      }
+    }
+    if (Object.keys(columnWidths).length > 0) sheet.columnWidths = columnWidths;
+    if (Object.keys(rowHeights).length > 0) sheet.rowHeights = rowHeights;
+    if (ws?.defaultColumnWidth != null) sheet.defaultColumnWidth = ws.defaultColumnWidth;
+    if (ws?.defaultRowHeight != null) sheet.defaultRowHeight = ws.defaultRowHeight;
     return sheet;
   });
 
@@ -590,10 +627,45 @@ function excelCellToStyle(style: Partial<ExcelStyle>, hasContent: boolean): Cell
 }
 
 /**
+ * Unwrap an ExcelJS cell value into a primitive that Univer can render (or
+ * `null` for empty). ExcelJS stores several rich value shapes as objects, and
+ * passing those straight to Univer's `String()` renders `[object Object]`
+ * (Task 11 root cause #1). Handling:
+ *   - `null`/`undefined` -> `null`.
+ *   - `string`/`number`/`boolean` -> as-is.
+ *   - `Date` -> as-is (kept as a Date so the Excel date cell survives).
+ *   - `{ richText: [...] }` -> join each run's `text` (String) for all runs.
+ *   - `{ text, hyperlink }` (or any `{ text }` value wrapper) -> `text`.
+ *   - `{ error }` -> `String(error)`.
+ *   - `{ formula, result }` -> `result ?? null`.
+ *   - anything else -> returned as-is (fallback; note in report).
+ */
+export function unwrapExcelValue(v: unknown): unknown {
+  if (v == null) return null;
+  const t = typeof v;
+  if (t === "string" || t === "number" || t === "boolean") return v;
+  if (v instanceof Date) return v;
+  if (t === "object") {
+    const o = v as Record<string, unknown>;
+    if (Array.isArray(o.richText)) {
+      return o.richText
+        .map((run) => String((run as { text?: unknown })?.text ?? ""))
+        .join("");
+    }
+    if (typeof o.text === "string") return o.text;
+    if (o.error != null) return String(o.error);
+    if (o.formula != null) return o.result ?? null;
+  }
+  return v;
+}
+
+/**
  * Read an ExcelJS cell into a model `Cell`. A formula cell (`cell.formula`
  * non-empty, or `cell.value` an object with `formula`) is read as `{ f, v }`
- * where `f` is the `=`-prefixed formula and `v` is the cached result (or null).
- * A plain cell is read as `{ v }`. Style maps via `excelCellToStyle`.
+ * where `f` is the `=`-prefixed formula and `v` is the unwrapped cached result
+ * (or null). A plain cell is read as `{ v }` with `v` unwrapped so rich text /
+ * hyperlinks / errors never render as `[object Object]`. Style maps via
+ * `excelCellToStyle`.
  */
 function excelCellToModel(cell: ExcelCell): Cell {
   let v: unknown = null;
@@ -601,9 +673,9 @@ function excelCellToModel(cell: ExcelCell): Cell {
   const formula = cell.formula;
   if (formula && formula.length > 0) {
     f = `=${formula}`;
-    v = cell.result ?? null;
+    v = unwrapExcelValue(cell.result ?? null);
   } else {
-    v = cell.value ?? null;
+    v = unwrapExcelValue(cell.value ?? null);
   }
   const hasContent = v != null || (typeof f === "string" && f.length > 0);
   const out: Cell = { v };
@@ -634,8 +706,52 @@ function readSheetCells(ws: ExcelWorksheet): Cell[][] {
 }
 
 /**
+ * Read a worksheet's column widths / row heights into the `SheetModel` layout
+ * fields (Task 11 root cause #2). Only non-default widths/heights are stored so
+ * a sheet that uses the default everywhere doesn't carry 16384 width entries.
+ *
+ * `defaultColumnWidth` falls back to 9 when the worksheet doesn't declare one
+ * (the ExcelJS default), and `defaultRowHeight` falls back to 15.
+ */
+function readSheetLayout(
+  ws: ExcelWorksheet
+): Pick<SheetModel, "columnWidths" | "rowHeights" | "defaultColumnWidth" | "defaultRowHeight"> {
+  const defaultColumnWidth =
+    typeof ws.properties.defaultColWidth === "number" ? ws.properties.defaultColWidth : 9;
+  const defaultRowHeight =
+    typeof ws.properties.defaultRowHeight === "number" ? ws.properties.defaultRowHeight : 15;
+
+  const columnWidths: Record<number, number> = {};
+  const cols = ws.columns ?? [];
+  for (let i = 0; i < cols.length; i++) {
+    const w = cols[i]?.width;
+    if (typeof w === "number" && Math.abs(w - defaultColumnWidth) > 1e-9) {
+      columnWidths[i] = w;
+    }
+  }
+
+  const rowHeights: Record<number, number> = {};
+  for (let r = 1; r <= ws.rowCount; r++) {
+    const h = ws.getRow(r).height;
+    if (typeof h === "number" && Math.abs(h - defaultRowHeight) > 1e-9) {
+      rowHeights[r - 1] = h;
+    }
+  }
+
+  const layout: Pick<
+    SheetModel,
+    "columnWidths" | "rowHeights" | "defaultColumnWidth" | "defaultRowHeight"
+  > = { defaultColumnWidth, defaultRowHeight };
+  if (Object.keys(columnWidths).length > 0) layout.columnWidths = columnWidths;
+  if (Object.keys(rowHeights).length > 0) layout.rowHeights = rowHeights;
+  return layout;
+}
+
+/**
  * Read a worksheet's used range into a raw `unknown[][]` grid of values (for
- * `buildValidationReport`). Formula cells unwrap to their cached result.
+ * `buildValidationReport` / `exportCsv`). Formula cells unwrap to their cached
+ * result, and every value is unwrapped so rich text / hyperlinks / errors come
+ * through as primitives (never `[object Object]`).
  */
 export function readSheetValues(ws: ExcelWorksheet): unknown[][] {
   const rowCount = ws.rowCount;
@@ -646,7 +762,11 @@ export function readSheetValues(ws: ExcelWorksheet): unknown[][] {
     for (let c = 1; c <= columnCount; c++) {
       const cell = ws.getCell(r, c);
       const formula = cell.formula;
-      row.push(formula && formula.length > 0 ? (cell.result ?? null) : (cell.value ?? null));
+      row.push(
+        unwrapExcelValue(
+          formula && formula.length > 0 ? (cell.result ?? null) : (cell.value ?? null)
+        )
+      );
     }
     rows.push(row);
   }
@@ -667,6 +787,7 @@ export function excelJSToModel(
     name: ws.name,
     rows: readSheetCells(ws),
     ...(ws.model.merges?.length ? { merges: ws.model.merges.map(String) } : {}),
+    ...readSheetLayout(ws),
   }));
 
   const model: WorkbookModel = {
@@ -813,6 +934,25 @@ export function modelToExcelJS(model: WorkbookModel): ExcelWorkbook {
             }
           }
         }
+      }
+    }
+
+    // Write layout: sheet defaults + non-default column widths / row heights so
+    // the imported sizing isn't collapsed or wrapped on export (Task 11).
+    if (sheet.defaultColumnWidth != null) {
+      ws.properties.defaultColWidth = sheet.defaultColumnWidth;
+    }
+    if (sheet.defaultRowHeight != null) {
+      ws.properties.defaultRowHeight = sheet.defaultRowHeight;
+    }
+    if (sheet.columnWidths) {
+      for (const [c, w] of Object.entries(sheet.columnWidths)) {
+        ws.getColumn(Number(c) + 1).width = w;
+      }
+    }
+    if (sheet.rowHeights) {
+      for (const [r, h] of Object.entries(sheet.rowHeights)) {
+        ws.getRow(Number(r) + 1).height = h;
       }
     }
   }
