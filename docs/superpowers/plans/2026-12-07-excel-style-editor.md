@@ -343,8 +343,9 @@ describe("fileIo", () => {
 
 - [ ] **Step 1: Implement `normalizeAgentAction` + `buildAgentSnapshot`** in `lib/agent.ts`, with `lib/agent.test.ts` asserting: `edit_cell` with `{sheet:"Sheet1",cell:"B2",value:41}` → `{type:"edit_cell",sheet:"Sheet1",cell:"B2",value:41}`; an unknown tool returns `null`; `buildAgentSnapshot` caps rows and includes headers.
 - [ ] **Step 2: Update `ChatPanel.tsx`** — compute the `sheets` snapshot from the workbook model; `ApplyToolCalls` uses `normalizeAgentAction(tc.name, tc.args)` and applies to the model via `applyModel`/`applyAgentActions`. Keep the streaming runtime/transport unchanged.
-- [ ] **Step 3: Verify build** — `pnpm build` — Expected: builds.
-- [ ] **Step 4: Commit** `git commit -am "feat(frontend): chat panel multi-sheet A1 agent integration"`
+- [ ] **Step 3: Make ChatPanel type-clean** — resolve the 3 pre-existing TS errors: (a) the `normalizeToolCall(tc.name, tc.args)` call — `tc.args` is `unknown`, cast it `tc.args as Record<string, unknown>`; (b) `runtime.thread.isRunning` does not exist on `ThreadRuntime` — use the correct running-state API, e.g. `useThreadIsRunning()` from `@assistant-ui/react` (or inspect the installed `@assistant-ui` `.d.ts` for the right hook). Verify `npx tsc --noEmit` reports no errors in ChatPanel.
+- [ ] **Step 4: Verify build** — `pnpm build` — Expected: builds.
+- [ ] **Step 5: Commit** `git commit -am "feat(frontend): chat panel multi-sheet A1 agent integration"`
 
 ---
 
