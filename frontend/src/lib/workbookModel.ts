@@ -16,11 +16,33 @@
 
 import { parseA1, parseRange, parseColumn } from "./a1";
 
+/**
+ * A cell style. Backward-compatible with the old `{ bold?, numFmt? }` shape:
+ * `bold` and `numFmt` remain top-level fields, so existing `cell.c.bold` /
+ * `cell.c.numFmt` usages still compile.
+ *
+ * Colors are normalized to 6-digit `#RRGGBB` (see `normalizeColor` in
+ * `workbookAdapter`). `fill` is the solid background fill color; `border` is a
+ * set of sides drawn as thin black lines.
+ */
+export type CellStyle = {
+  bold?: boolean;
+  italic?: boolean;
+  numFmt?: string;
+  /** Font color, `#RRGGBB`. */
+  color?: string;
+  /** Solid background fill color, `#RRGGBB`. */
+  fill?: string;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "middle" | "bottom";
+  border?: { top?: boolean; bottom?: boolean; left?: boolean; right?: boolean };
+};
+
 /** A single cell. `v` is the displayed value; `f`/`c` are optional formula/style. */
 export type Cell = {
   f?: string;
   v: unknown;
-  c?: { bold?: boolean; numFmt?: string };
+  c?: CellStyle;
 };
 
 /** A sheet with a 0-indexed `rows[r][c]` grid and an optional non-destructive filter. */

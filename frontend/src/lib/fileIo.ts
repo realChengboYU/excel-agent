@@ -130,7 +130,7 @@ export async function importFile(
   file: File
 ): Promise<{ model: WorkbookModel; imported: SheetModel[]; report: ValidationReport }> {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: "array" });
+  const wb = XLSX.read(buf, { type: "array", cellStyles: true });
   const { model, imported } = sheetJSToModel(wb);
   const report = buildValidationReport(wb, model);
   return { model, imported, report };
@@ -141,7 +141,10 @@ export async function importFile(
  * download via `XLSX.writeFile`.
  */
 export function exportXlsx(model: WorkbookModel): void {
-  XLSX.writeFile(modelToSheetJS(model), "workbook.xlsx");
+  XLSX.writeFile(modelToSheetJS(model), "workbook.xlsx", {
+    bookType: "xlsx",
+    cellStyles: true,
+  });
 }
 
 export { sheetJSToModel, modelToSheetJS } from "./workbookAdapter";
