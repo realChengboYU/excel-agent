@@ -12,6 +12,7 @@ import json
 import re
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 _A1_RE = re.compile(r"^[A-Za-z]+[0-9]+$")
@@ -139,4 +140,224 @@ def filter(sheet: str | int, range: str, column: str, value: Any) -> str:
     )
 
 
-tools = [edit_cell, add_row, delete_row, sort_range, filter]
+@tool
+def set_range(sheet: str | int, start: str, data: list[list[Any]]) -> str:
+    """Write a rectangular block of values starting at a top-left A1 cell.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        start: The top-left A1 cell reference (e.g. 'A2').
+        data: 2D array of cell values (each sub-array is a row).
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not _is_a1_cell(start):
+        raise ValueError(f"invalid A1 start reference: {start!r}")
+    if not isinstance(data, list) or not all(isinstance(r, list) for r in data):
+        raise ValueError(f"data must be a 2D array: {data!r}")
+    rows = len(data)
+    cols = max((len(r) for r in data), default=0)
+    return f"OK: set sheet {sheet!r} range from {_strip_dollar(start)} ({rows}x{cols})"
+
+
+@tool
+def clear_cells(sheet: str | int, range: str) -> str:
+    """Clear the contents of a rectangular A1 range.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        range: The A1 range to clear (e.g. 'A1:D10').
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not _is_a1_range(range):
+        raise ValueError(f"invalid A1 range: {range!r}")
+    return f"OK: clear sheet {sheet!r} range {_strip_dollar(range)}"
+
+
+@tool
+def add_column(sheet: str | int, at: str, values: list[Any] | None = None) -> str:
+    """Insert a new blank column after the given column letter.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        at: The column letter after which to insert (e.g. 'B').
+        values: Optional top-to-bottom cell values of the new column.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not _is_column(at):
+        raise ValueError(f"invalid column reference: {at!r}")
+    if values is not None and not isinstance(values, list):
+        raise ValueError(f"column values must be a list: {values!r}")
+    n = len(values) if values else 0
+    return f"OK: add column after sheet {sheet!r} {_strip_dollar(at)} with {n} cells"
+
+
+@tool
+def delete_column(sheet: str | int, col: str) -> str:
+    """Delete a column by column letter.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        col: The column letter to delete (e.g. 'B').
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not _is_column(col):
+        raise ValueError(f"invalid column reference: {col!r}")
+    return f"OK: delete sheet {sheet!r} column {_strip_dollar(col)}"
+
+
+@tool
+def format_cells(sheet: str | int, range: str, format: dict[str, Any]) -> str:
+    """Apply display format properties to a rectangular A1 range.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        range: The A1 range to format (e.g. 'A1:B2').
+        format: A dict of format properties, e.g. {'bold': True, 'align': 'center', 'numFmt': '#,##0'}.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not _is_a1_range(range):
+        raise ValueError(f"invalid A1 range: {range!r}")
+    if not isinstance(format, dict):
+        raise ValueError(f"format must be a dict: {format!r}")
+    return f"OK: format sheet {sheet!r} range {_strip_dollar(range)} with {len(format)} props"
+
+
+@tool
+def set_formula(sheet: str | int, cell: str, formula: str) -> str:
+    """Set a formula on a single cell.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        cell: The A1 cell reference (e.g. 'C1').
+        formula: The formula text without a leading '=' (e.g. 'SUM(A1:B1)').
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not _is_a1_cell(cell):
+        raise ValueError(f"invalid A1 cell reference: {cell!r}")
+    if not isinstance(formula, str) or formula.strip() == "":
+        raise ValueError(f"invalid formula: {formula!r}")
+    return f"OK: set sheet {sheet!r} {_strip_dollar(cell)} formula {formula}"
+
+
+@tool
+def get_sheet_data(
+    sheet: str | int,
+    start_row: int = 0,
+    max_rows: int = 50,
+    max_cols: int = 26,
+    config: RunnableConfig | None = None,
+) -> str:
+    """Read a block of cell data from the workbook snapshot.
+
+    Reads the rows the frontend injects into the current workbook snapshot.
+    Read-only; does not mutate anything.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        start_row: The 0-based first row index to read.
+        max_rows: How many rows to read from start_row.
+        max_cols: How many columns (left to right) to read.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not isinstance(start_row, int) or start_row < 0:
+        raise ValueError(f"invalid start_row: {start_row!r}")
+    table = ((config or {}).get("configurable") or {}).get("table") or {}
+    sheets = table.get("sheets") or []
+    if not sheets:
+        return "OK: no snapshot table provided (no sheet data available)"
+    target = None
+    if isinstance(sheet, int):
+        if 0 <= sheet < len(sheets):
+            target = sheets[sheet]
+    else:
+        for s in sheets:
+            if s.get("name") == sheet:
+                target = s
+                break
+    if target is None:
+        target = sheets[0]
+    rows = target.get("rows") or []
+    out = []
+    for r in rows[start_row : start_row + max_rows]:
+        cells = r[:max_cols]
+        out.append("\t".join("" if c is None else str(c) for c in cells))
+    return "OK: sheet data:\n" + ("\n".join(out) if out else "(empty)")
+
+
+@tool
+def create_sheet(name: str) -> str:
+    """Create a new empty sheet with the given name (appended after the last sheet).
+
+    Args:
+        name: The name of the new sheet.
+    """
+    if not isinstance(name, str) or name.strip() == "":
+        raise ValueError(f"invalid sheet name: {name!r}")
+    return f"OK: create a new sheet named {name!r}"
+
+
+@tool
+def activate_sheet(sheet: str | int) -> str:
+    """Switch the active sheet to the given sheet index (0-based) or name.
+
+    Args:
+        sheet: The sheet index (0-based) or name to make active.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    return f"OK: activate sheet {sheet!r}"
+
+
+@tool
+def rename_sheet(sheet: str | int, name: str) -> str:
+    """Rename a sheet.
+
+    Args:
+        sheet: The sheet index (0-based) or name of the sheet to rename.
+        name: The new name.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if not isinstance(name, str) or name.strip() == "":
+        raise ValueError(f"invalid new name: {name!r}")
+    return f"OK: rename sheet {sheet!r} to {name!r}"
+
+
+@tool
+def duplicate_sheet(sheet: str | int, new_name: str | None = None) -> str:
+    """Duplicate a sheet.
+
+    Args:
+        sheet: The sheet index (0-based) or name of the sheet to duplicate.
+        new_name: An optional new name for the duplicate.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    return f"OK: duplicate sheet {sheet!r}" + (f" as {new_name!r}" if new_name else "")
+
+
+@tool
+def delete_sheet(sheet: str | int) -> str:
+    """Delete a sheet by index (0-based) or name.
+
+    Args:
+        sheet: The sheet index (0-based) or name of the sheet to delete.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    return f"OK: delete sheet {sheet!r}"
+
+
+tools = [
+    edit_cell, add_row, delete_row, sort_range, filter,
+    set_range, clear_cells, add_column, delete_column, format_cells,
+    set_formula, get_sheet_data, create_sheet, activate_sheet,
+    rename_sheet, duplicate_sheet, delete_sheet,
+]
