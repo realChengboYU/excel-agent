@@ -14,6 +14,9 @@ describe("a1", () => {
   it("parses a range A1:C3", () => {
     expect(parseRange("A1:C3")).toEqual({ start: { row: 1, col: 0 }, end: { row: 3, col: 2 } });
   });
+  it("treats a single A1 cell as a 1x1 range", () => {
+    expect(parseRange("B2")).toEqual({ start: { row: 2, col: 1 }, end: { row: 2, col: 1 } });
+  });
   it("converts column indexes/letters", () => {
     expect(indexToCol(0)).toBe("A");
     expect(indexToCol(26)).toBe("AA");

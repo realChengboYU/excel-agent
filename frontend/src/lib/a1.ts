@@ -41,12 +41,21 @@ export function parseA1(cell: string): { row: number; col: number } | null {
   return { row, col };
 }
 
-/** Parse an A1 range like "A1:C3" into 0-indexed start/end refs. Returns null if either endpoint is invalid. */
+/**
+ * Parse an A1 range like "A1:C3" into 0-indexed start/end refs. A single A1
+ * cell (e.g. "B2") is treated as a 1x1 range. Returns null if either endpoint
+ * is invalid.
+ */
 export function parseRange(
   range: string
 ): { start: { row: number; col: number }; end: { row: number; col: number } } | null {
   if (typeof range !== "string") return null;
   const parts = range.split(":");
+  if (parts.length === 1) {
+    const cell = parseA1(parts[0]);
+    if (!cell) return null;
+    return { start: cell, end: cell };
+  }
   if (parts.length !== 2) return null;
   const start = parseA1(parts[0]);
   const end = parseA1(parts[1]);

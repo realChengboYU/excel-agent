@@ -191,6 +191,14 @@ describe("applyAgentActions", () => {
     const m = model();
     expect(apply(m, [{ type: "delete_sheet", sheet: 0 }]).skipped).toBe(1);
   });
+  it("clear_cells and format_cells accept a single-cell range (A1)", () => {
+    const m = model();
+    expect(apply(m, [{ type: "clear_cells", sheet: 0, range: "B2" }]).applied).toBe(1);
+    expect(m.sheets[0].rows[1][1].v).toBe("");
+    expect(apply(m, [{ type: "format_cells", sheet: 0, range: "A1", format: { bold: true } }]).applied).toBe(1);
+    expect(m.sheets[0].rows[0][0].c?.bold).toBe(true);
+  });
+
   it("delete_sheet fixes activeSheet when the active sheet is removed", () => {
     const m = model();
     apply(m, [{ type: "create_sheet", name: "New" }]);
