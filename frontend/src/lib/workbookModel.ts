@@ -14,7 +14,7 @@
  *     `delete_row.row` deletes array index `row - 1`.
  */
 
-import { parseA1, parseRange, parseColumn } from "./a1";
+import { parseA1, parseRange, parseColumn, indexToCol } from "./a1";
 import { setCellFormat, duplicateSheet } from "./format";
 import { insertCols, deleteCols } from "./editOps";
 
@@ -224,6 +224,31 @@ function uniqueSheetName(sheets: { name: string }[], base: string): string {
   return name;
 }
 
+/** Collect the A1 coordinates (col letter + 1-based row) whose cell `v`
+ *  differs between the before/after sheets, matched by sheet name. */
+function diffChangedCells(
+  beforeSheets: WorkbookModel["sheets"],
+  afterSheets: WorkbookModel["sheets"]
+): string[] {
+  const out: string[] = [];
+  for (const before of beforeSheets) {
+    const after = afterSheets.find((s) => s.name === before.name);
+    if (!after) continue;
+    const rows = Math.max(before.rows.length, after.rows.length);
+    for (let r = 0; r < rows; r++) {
+      const br = before.rows[r] ?? [];
+      const ar = after.rows[r] ?? [];
+      const cols = Math.max(br.length, ar.length);
+      for (let c = 0; c < cols; c++) {
+        const bv = br[c]?.v;
+        const av = ar[c]?.v;
+        if (bv !== av) out.push(`${indexToCol(c)}${r + 1}`);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Apply a batch of agent actions to a deep copy of `model`, then write the
  * result back into the passed `model`. Never throws: an action that references
@@ -233,7 +258,7 @@ function uniqueSheetName(sheets: { name: string }[], base: string): string {
 export function applyAgentActions(
   model: WorkbookModel,
   actions: AgentAction[]
-): { applied: number; skipped: number } {
+): { applied: number; skipped: number; changedCells: string[] } {
   let work = deepClone(model);
   let applied = 0;
   let skipped = 0;
@@ -522,7 +547,8 @@ export function applyAgentActions(
   }
 
   // Commit the deep copy's result back into the passed model.
+  const changedCells = diffChangedCells(model.sheets, work.sheets);
   model.sheets = work.sheets;
   model.activeSheet = work.activeSheet;
-  return { applied, skipped };
+  return { applied, skipped, changedCells };
 }

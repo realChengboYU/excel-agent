@@ -14,7 +14,8 @@ describe("applyAgentActions", () => {
   it("edit_cell sets a cell by sheet name + A1", () => {
     const m = model();
     const r = apply(m, [{ type: "edit_cell", sheet: "Sheet1", cell: "B2", value: 41 }]);
-    expect(r).toEqual({ applied: 1, skipped: 0 });
+    expect(r.applied).toBe(1);
+    expect(r.skipped).toBe(0);
     expect(m.sheets[0].rows[1][1].v).toBe(41);
   });
   it("edit to an unknown sheet/cell is skipped", () => {
@@ -31,6 +32,27 @@ describe("applyAgentActions", () => {
     expect(m.sheets[0].rows[1][1].v).toBe("");
     expect(apply(m, [{ type: "edit_cell", sheet: 0, cell: "B2", value: 0 }]).applied).toBe(1);
     expect(m.sheets[0].rows[1][1].v).toBe(0);
+  });
+  it("applyAgentActions reports changedCells for edited cells", () => {
+    const m = model();
+    const r = apply(m, [{ type: "edit_cell", sheet: 0, cell: "B2", value: 41 }]);
+    expect(Array.isArray(r.changedCells)).toBe(true);
+    expect(r.changedCells).toContain("B2");
+  });
+  it("changedCells lists every cell whose value changed", () => {
+    const m = model();
+    apply(m, [{ type: "edit_cell", sheet: 0, cell: "A1", value: "Title" }]);
+    const r = apply(m, [
+      { type: "edit_cell", sheet: 0, cell: "A2", value: 1 },
+      { type: "edit_cell", sheet: 0, cell: "B3", value: "x" },
+    ]);
+    expect(r.changedCells).toEqual(expect.arrayContaining(["A2", "B3"]));
+    expect(r.changedCells).not.toContain("A1");
+  });
+  it("changedCells is empty when nothing changed", () => {
+    const m = model();
+    const r = apply(m, [{ type: "edit_cell", sheet: 0, cell: "B2", value: 36 }]);
+    expect(r.changedCells).toEqual([]);
   });
   it("add_row inserts a row after Excel row `at` (1-based)", () => {
     const m = model();
