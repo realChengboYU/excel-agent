@@ -67,4 +67,74 @@ describe("applyAgentActions", () => {
       ])
     ).not.toThrow();
   });
+  it("set_range writes a 2D block and expands rows/columns", () => {
+    const m = model();
+    const r = apply(m, [{ type: "set_range", sheet: 0, start: "B2", data: [[1, 2], [3, 4]] }]);
+    expect(r.applied).toBe(1);
+    expect(m.sheets[0].rows[1][1].v).toBe(1);
+    expect(m.sheets[0].rows[1][2].v).toBe(2);
+    expect(m.sheets[0].rows[2][1].v).toBe(3);
+    expect(m.sheets[0].rows[2][2].v).toBe(4);
+  });
+  it("set_range with an invalid start is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "set_range", sheet: 0, start: "nope", data: [[1]] }]).skipped).toBe(1);
+  });
+  it("clear_cells clears cell values in a range", () => {
+    const m = model();
+    apply(m, [{ type: "clear_cells", sheet: 0, range: "A1:B2" }]);
+    expect(m.sheets[0].rows[0][0].v).toBe("");
+    expect(m.sheets[0].rows[1][1].v).toBe("");
+    expect(m.sheets[0].rows[2][0].v).toBe("Linus"); // untouched
+  });
+  it("clear_cells with an invalid range is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "clear_cells", sheet: 0, range: "A" }]).skipped).toBe(1);
+  });
+  it("add_column inserts a column after the letter and fills values", () => {
+    const m = model();
+    const r = apply(m, [{ type: "add_column", sheet: 0, at: "A", values: ["H", 1, 2] }]);
+    expect(r.applied).toBe(1);
+    // Insert after A => new column B, header row gets "H", data rows get 1,2.
+    expect(m.sheets[0].rows[0][1].v).toBe("H");
+    expect(m.sheets[0].rows[1][1].v).toBe(1);
+    expect(m.sheets[0].rows[2][1].v).toBe(2);
+  });
+  it("add_column with a bad letter is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "add_column", sheet: 0, at: "1", values: [] }]).skipped).toBe(1);
+  });
+  it("delete_column removes a column by letter", () => {
+    const m = model();
+    apply(m, [{ type: "delete_column", sheet: 0, col: "B" }]);
+    // After deleting B, rows[1] used to be [Ada, 36] -> [Ada].
+    expect(m.sheets[0].rows[1][0].v).toBe("Ada");
+    expect(m.sheets[0].rows[1]).toHaveLength(1);
+  });
+  it("delete_column with a bad letter is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "delete_column", sheet: 0, col: "1" }]).skipped).toBe(1);
+  });
+  it("format_cells applies format props to a range", () => {
+    const m = model();
+    const r = apply(m, [{ type: "format_cells", sheet: 0, range: "A1:B2", format: { bold: true } }]);
+    expect(r.applied).toBe(1);
+    expect(m.sheets[0].rows[0][0].c?.bold).toBe(true);
+    expect(m.sheets[0].rows[1][1].c?.bold).toBe(true);
+    expect(m.sheets[0].rows[2][0].c?.bold).toBeUndefined();
+  });
+  it("format_cells with an invalid range is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "format_cells", sheet: 0, range: "A", format: {} }]).skipped).toBe(1);
+  });
+  it("set_formula sets the cell formula", () => {
+    const m = model();
+    const r = apply(m, [{ type: "set_formula", sheet: 0, cell: "C1", formula: "SUM(A1:B1)" }]);
+    expect(r.applied).toBe(1);
+    expect(m.sheets[0].rows[0][2].f).toBe("SUM(A1:B1)");
+  });
+  it("set_formula to an invalid cell is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "set_formula", sheet: 0, cell: "1A", formula: "x" }]).skipped).toBe(1);
+  });
 });

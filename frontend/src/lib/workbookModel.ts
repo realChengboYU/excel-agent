@@ -15,6 +15,7 @@
  */
 
 import { parseA1, parseRange, parseColumn } from "./a1";
+import { setCellFormat } from "./format";
 
 /**
  * A color reference. Carries the full set of ways an xlsx can specify a color
@@ -193,10 +194,9 @@ export function applyAgentActions(
   model: WorkbookModel,
   actions: AgentAction[]
 ): { applied: number; skipped: number } {
-  const work = deepClone(model);
+  let work = deepClone(model);
   let applied = 0;
   let skipped = 0;
-
   for (const action of actions) {
     if (action.type === "create_sheet") {
       const name = action.name.trim();
@@ -289,6 +289,108 @@ export function applyAgentActions(
       }
       case "filter": {
         sheet.filter = { column: action.column, value: action.value };
+        applied++;
+        break;
+      }
+      case "set_range": {
+        const ref = parseA1(action.start);
+        if (!ref) {
+          skipped++;
+          break;
+        }
+        const startR = ref.row - 1;
+        const startC = ref.col;
+        const data = Array.isArray(action.data) ? action.data : [];
+        for (let i = 0; i < data.length; i++) {
+          while (sheet.rows.length <= startR + i) sheet.rows.push([]);
+          const rowArr = sheet.rows[startR + i];
+          const colVals = Array.isArray(data[i]) ? (data[i] as unknown[]) : [];
+          for (let j = 0; j < colVals.length; j++) {
+            while (rowArr.length <= startC + j) rowArr.push({ v: "" });
+            rowArr[startC + j].v = colVals[j];
+          }
+        }
+        applied++;
+        break;
+      }
+      case "clear_cells": {
+        const range = parseRange(action.range);
+        if (!range) {
+          skipped++;
+          break;
+        }
+        for (let r = range.start.row - 1; r <= range.end.row - 1; r++) {
+          if (r < 0 || r >= sheet.rows.length) continue;
+          for (let c = range.start.col; c <= range.end.col; c++) {
+            if (c < 0 || c >= sheet.rows[r].length) continue;
+            const cell = sheet.rows[r][c];
+            cell.v = "";
+            delete cell.f;
+            delete cell.c;
+          }
+        }
+        applied++;
+        break;
+      }
+      case "add_column": {
+        const colIdx = parseColumn(action.at);
+        if (colIdx === null || colIdx < 0) {
+          skipped++;
+          break;
+        }
+        const insertAt = colIdx + 1;
+        for (const row of sheet.rows) row.splice(insertAt, 0, { v: "" });
+        if (action.values) {
+          const n = Math.min(action.values.length, sheet.rows.length);
+          for (let i = 0; i < n; i++) sheet.rows[i][insertAt].v = action.values[i];
+        }
+        applied++;
+        break;
+      }
+      case "delete_column": {
+        const colIdx = parseColumn(action.col);
+        if (colIdx === null || colIdx < 0) {
+          skipped++;
+          break;
+        }
+        for (const row of sheet.rows) {
+          if (colIdx < row.length) row.splice(colIdx, 1);
+        }
+        applied++;
+        break;
+      }
+      case "format_cells": {
+        const range = parseRange(action.range);
+        if (!range) {
+          skipped++;
+          break;
+        }
+        const sheetIdx = work.sheets.indexOf(sheet);
+        work = setCellFormat(work, sheetIdx, {
+          startRow: range.start.row - 1,
+          startCol: range.start.col,
+          endRow: range.end.row - 1,
+          endCol: range.end.col,
+        }, action.format);
+        applied++;
+        break;
+      }
+      case "set_formula": {
+        const ref = parseA1(action.cell);
+        if (!ref) {
+          skipped++;
+          break;
+        }
+        const r = ref.row - 1;
+        const c = ref.col;
+        if (r < 0) {
+          skipped++;
+          break;
+        }
+        while (sheet.rows.length <= r) sheet.rows.push([]);
+        const rowArr = sheet.rows[r];
+        while (rowArr.length <= c) rowArr.push({ v: "" });
+        rowArr[c].f = action.formula;
         applied++;
         break;
       }
