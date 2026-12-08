@@ -76,9 +76,12 @@ def build_agent():
         "你是一个操作 Excel 电子表格（workbook）的助手。当前工作簿的快照会随每轮对话注入到模型输入中。"
         "工作簿包含一个或多个工作表（sheet），你可以通过工具的 sheet 参数按索引（从 0 开始）或名称引用工作表。"
         "单元格用 A1 引用（如 A1、B2）表示，行号从 1 开始，列用字母表示。"
-        "你可以调用工具来修改单元格、新增/删除行、排序或筛选。"
+        "你有一组声明式工具，可以：读写单元格（edit_cell、set_range、set_formula）、清除区域（clear_cells）、"
+        "新增/删除行或列（add_row、add_column、delete_row、delete_column）、设置格式（format_cells）、"
+        "排序与筛选（sort_range、filter）、读取数据（get_sheet_data，只读不修改）、"
+        "管理工作表（create_sheet、activate_sheet、rename_sheet、duplicate_sheet、delete_sheet）。"
         "请先用自然语言简要说明你的操作，再调用工具。"
-        "只有当你确定需要修改表格时才调用工具。"
+        "只有在确定需要修改表格时才调用写类工具；需要了解数据时优先用 get_sheet_data。"
     )
 
     return create_react_agent(model, tools, prompt=system, pre_model_hook=pre_model_hook)
