@@ -27,3 +27,6 @@ backend/.langgraph_api/
 # misc
 .DS_Store
 *.log
+
+# reference project clone (do not commit)
+docentra-main/
