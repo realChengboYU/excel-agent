@@ -203,6 +203,7 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
             <div
               key={s.name + i}
               onClick={() => switchSheet(i)}
+              onDoubleClick={(e) => { e.preventDefault(); e.stopPropagation(); startRename(i); }}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setTabMenu({ x: e.clientX, y: e.clientY, index: i }); }}
               className={"sheet-tab" + (i === model.activeSheet ? " is-active" : "")}
               title={renaming === i ? undefined : `${s.name}（右键重命名/删除）`}

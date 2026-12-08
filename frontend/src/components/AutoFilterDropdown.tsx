@@ -75,7 +75,7 @@ export default function AutoFilterDropdown({ x, y, unique, initial, onApply, onC
                   setSelected(next);
                 }}
               />
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{key}</span>
+              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{u.raw ?? key}</span>
               <span style={{ color: "var(--text-3)", fontSize: 11 }}>{u.count}</span>
             </label>
           );

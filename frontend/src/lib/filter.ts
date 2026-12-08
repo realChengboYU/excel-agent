@@ -9,18 +9,26 @@ import type { Cell } from "./workbookModel";
 export interface FilterValue {
   value: unknown;
   count: number;
+  /** Raw formula (`=...`) when the cell holds a formula; else undefined. */
+  raw?: string;
 }
 
 /** Collect distinct values in a column with occurrence counts (null values dropped). */
 export function collectUnique(rows: Cell[][], col: number): FilterValue[] {
-  const map = new Map<string, { value: unknown; count: number }>();
+  const map = new Map<string, { value: unknown; count: number; raw?: string }>();
   for (let r = 0; r < rows.length; r++) {
-    const v = rows[r]?.[col]?.v;
+    const cell = rows[r]?.[col];
+    const v = cell?.v;
     if (v == null || v === "") continue;
+    const raw = typeof cell?.f === "string" && cell.f.startsWith("=") ? cell.f : undefined;
     const key = String(v);
     const e = map.get(key);
-    if (e) e.count++;
-    else map.set(key, { value: v, count: 1 });
+    if (e) {
+      e.count++;
+      if (!e.raw && raw) e.raw = raw;
+    } else {
+      map.set(key, { value: v, count: 1, raw });
+    }
   }
   return [...map.values()];
 }
