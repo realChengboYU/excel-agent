@@ -1,6 +1,4 @@
 import {
-  modelToUniver,
-  univerToModel,
   modelToExcelJS,
   excelJSToModel,
   unwrapExcelValue,
@@ -12,196 +10,6 @@ import {
 } from "./workbookAdapter";
 import type { WorkbookModel } from "./workbookModel";
 import ExcelJS from "exceljs";
-
-describe("modelToUniver / univerToModel", () => {
-  it("round-trips a 2x2 model into univer data and back", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [
-        {
-          name: "Sheet1",
-          rows: [
-            [{ v: "Name" }, { v: "Age" }],
-            [{ v: "Ada", f: "=A1" }, { v: 36 }],
-          ],
-        },
-      ],
-    };
-
-    const data = modelToUniver(model);
-
-    // Snapshot shape: one sheet, sheetOrder mirrors it, cellData keyed by row/col.
-    expect(data.sheetOrder).toEqual(["sheet-1"]);
-    const sheet = data.sheets["sheet-1"];
-    expect(sheet?.name).toBe("Sheet1");
-    expect(sheet?.rowCount).toBe(2);
-    expect(sheet?.columnCount).toBe(2);
-    // Cells land at numeric row/col keys; formula cells carry only `f`.
-    expect(sheet?.cellData?.[0]?.[0]?.v).toBe("Name");
-    expect(sheet?.cellData?.[1]?.[0]?.f).toBe("=A1");
-    expect(sheet?.cellData?.[1]?.[1]?.v).toBe(36);
-
-    // Round-trip back into a WorkbookModel.
-    const back = univerToModel(data);
-    expect(back.sheets).toHaveLength(1);
-    expect(back.sheets[0].name).toBe("Sheet1");
-    expect(back.sheets[0].rows[0][0].v).toBe("Name");
-    expect(back.sheets[0].rows[0][1].v).toBe("Age");
-    expect(back.sheets[0].rows[1][0].f).toBe("=A1");
-    expect(back.sheets[0].rows[1][1].v).toBe(36);
-  });
-
-  it("carries a numeric value through round-trip", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [{ name: "Data", rows: [[{ v: 42 }]] }],
-    };
-    const back = univerToModel(modelToUniver(model));
-    expect(back.sheets[0].rows[0][0].v).toBe(42);
-  });
-
-  it("preserves cell style (bold + numFmt) through round-trip", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [
-        {
-          name: "Styling",
-          rows: [[{ v: 12345, c: { bold: true, numFmt: "#,##0" } }]],
-        },
-      ],
-    };
-
-    // Write side: model `c` -> Univer `s` (bl = bold, n = number-format).
-    const data = modelToUniver(model);
-    const cell = data.sheets["sheet-1"]?.cellData?.[0]?.[0];
-    expect(cell?.s).toEqual({ bl: 1, n: { pattern: "#,##0" } });
-
-    // Read side: Univer `s` -> model `c` so the style survives.
-    const back = univerToModel(data);
-    expect(back.sheets[0].rows[0][0].c).toEqual({ bold: true, numFmt: "#,##0" });
-  });
-
-  it("round-trips a full CellStyle (bold/italic/numFmt/color/fill/align/valign/border) through Univer", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [
-        {
-          name: "Full",
-          rows: [
-            [
-              {
-                v: "styled",
-                c: {
-                  bold: true,
-                  italic: true,
-                  numFmt: "#,##0.00",
-                  color: { argb: "FFFF0000" },
-                  fill: { argb: "FFFFFF00" },
-                  align: "center",
-                  valign: "middle",
-                  border: {
-                    top: { style: "thin", color: { argb: "FF000000" } },
-                    bottom: { style: "thin", color: { argb: "FF000000" } },
-                    left: { style: "thin", color: { argb: "FF000000" } },
-                    right: { style: "thin", color: { argb: "FF000000" } },
-                  },
-                },
-              },
-            ],
-          ],
-        },
-      ],
-    };
-
-    // Write side: model `c` -> Univer `s` (full style set).
-    const data = modelToUniver(model);
-    const cell = data.sheets["sheet-1"]?.cellData?.[0]?.[0];
-    expect(cell?.s).toEqual({
-      bl: 1,
-      it: 1,
-      n: { pattern: "#,##0.00" },
-      cl: { rgb: "#FF0000" },
-      bg: { rgb: "#FFFF00" },
-      ht: 2,
-      vt: 2,
-      bd: {
-        t: { s: 1, cl: { rgb: "#000000" } },
-        b: { s: 1, cl: { rgb: "#000000" } },
-        l: { s: 1, cl: { rgb: "#000000" } },
-        r: { s: 1, cl: { rgb: "#000000" } },
-      },
-    });
-
-    // Read side: Univer `s` -> model `c` so the full style survives.
-    const back = univerToModel(data);
-    expect(back.sheets[0].rows[0][0].c).toEqual({
-      bold: true,
-      italic: true,
-      numFmt: "#,##0.00",
-      color: { argb: "FFFF0000" },
-      fill: { argb: "FFFFFF00" },
-      align: "center",
-      valign: "middle",
-      border: {
-        top: { style: "thin", color: { argb: "FF000000" } },
-        bottom: { style: "thin", color: { argb: "FF000000" } },
-        left: { style: "thin", color: { argb: "FF000000" } },
-        right: { style: "thin", color: { argb: "FF000000" } },
-      },
-    });
-  });
-
-  it("round-trips theme colors + wrap through Univer (cl/bg th, tb wrap)", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [
-        {
-          name: "Theme",
-          rows: [[{ v: "x", c: { fill: { theme: 4, tint: 0.7999 }, color: { theme: 1 }, wrapText: true } }]],
-        },
-      ],
-    };
-    const cell = modelToUniver(model).sheets["sheet-1"]?.cellData?.[0]?.[0];
-    // Theme colors are carried as Univer `th`, not flattened to rgb; wrap -> tb WRAP.
-    expect(cell?.s).toEqual({ cl: { th: 1 }, bg: { th: 4 }, tb: 3 });
-    const back = univerToModel(modelToUniver(model));
-    // Univer has no tint; the theme color comes back (tint is an ExcelJS-only facet).
-    expect(back.sheets[0].rows[0][0].c).toEqual({ fill: { theme: 4 }, color: { theme: 1 }, wrapText: true });
-  });
-
-  it("round-trips merges through Univer (mergeData -> model.merges)", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [{ name: "M", rows: [[{ v: "title" }], [{ v: null }], [{ v: null }]], merges: ["A1:C1"] }],
-    };
-    const data = modelToUniver(model);
-    expect(data.sheets["sheet-1"]?.mergeData).toEqual([
-      { startRow: 0, startColumn: 0, endRow: 1, endColumn: 3 },
-    ]);
-    const back = univerToModel(data);
-    expect(back.sheets[0].merges).toEqual(["A1:C1"]);
-  });
-
-  it("modelToUniver emits the merged value only at the master cell (Task 12)", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [
-        {
-          name: "M",
-          rows: [[{ v: "标题" }, { v: null }, { v: null }]],
-          merges: ["A1:C1"],
-        },
-      ],
-    };
-    const data = modelToUniver(model);
-    const sheet = data.sheets["sheet-1"];
-    expect(sheet?.mergeData).toEqual([{ startRow: 0, startColumn: 0, endRow: 1, endColumn: 3 }]);
-    // The value appears only at the master (A1); B1/C1 have no cell data.
-    expect(sheet?.cellData?.[0]?.[0]?.v).toBe("标题");
-    expect(sheet?.cellData?.[0]?.[1]).toBeUndefined();
-    expect(sheet?.cellData?.[0]?.[2]).toBeUndefined();
-  });
-});
 
 describe("ExcelJS <-> WorkbookModel", () => {
   it("excelJSToModel reads number format and fill from worksheet cells", () => {
@@ -486,11 +294,11 @@ describe("Task 11: column widths / row heights round-trip", () => {
 
     const { model } = excelJSToModel(wb);
     const sheet = model.sheets[0];
-    expect(sheet.columnWidths?.[2]).toBeCloseTo(42.375, 5);
-    expect(sheet.columnWidths?.[3]).toBeCloseTo(55.5, 5);
-    expect(sheet.rowHeights?.[1]).toBeCloseTo(30, 5);
-    expect(sheet.rowHeights?.[2]).toBeCloseTo(45, 5);
-    expect(sheet.defaultColumnWidth).toBe(9);
+    expect(sheet.columnWidths?.[2]).toBe(charWidthToPx(42.375));
+    expect(sheet.columnWidths?.[3]).toBe(charWidthToPx(55.5));
+    expect(sheet.rowHeights?.[1]).toBe(rowHeightToPx(30));
+    expect(sheet.rowHeights?.[2]).toBe(rowHeightToPx(45));
+    expect(sheet.defaultColumnWidth).toBe(charWidthToPx(9));
   });
 
   it("model -> ExcelJS write -> read-back round-trips widths and heights", async () => {
@@ -503,9 +311,9 @@ describe("Task 11: column widths / row heights round-trip", () => {
             [{ v: "a" }, { v: "b" }, { v: "c" }],
             [{ v: 1 }, { v: 2 }, { v: 3 }],
           ],
-          defaultColumnWidth: 9,
+          defaultColumnWidth: charWidthToPx(9),
           defaultRowHeight: 15,
-          columnWidths: { 2: 42.375, 3: 55.5 },
+          columnWidths: { 2: charWidthToPx(42.375), 3: charWidthToPx(55.5) },
           rowHeights: { 1: 30, 2: 45 },
         },
       ],
@@ -518,82 +326,25 @@ describe("Task 11: column widths / row heights round-trip", () => {
 
     const { model: back } = excelJSToModel(wb2);
     const sheet = back.sheets[0];
-    expect(sheet.columnWidths?.[2]).toBeCloseTo(42.375, 5);
-    expect(sheet.columnWidths?.[3]).toBeCloseTo(55.5, 5);
-    expect(sheet.rowHeights?.[1]).toBeCloseTo(30, 5);
-    expect(sheet.rowHeights?.[2]).toBeCloseTo(45, 5);
-    expect(sheet.defaultColumnWidth).toBe(9);
-    expect(sheet.defaultRowHeight).toBe(15);
-  });
-
-  it("round-trips columnData / rowData / defaults through Univer in px (Task 12b)", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [
-        {
-          name: "U",
-          rows: [[{ v: "x" }]],
-          defaultColumnWidth: 9,
-          defaultRowHeight: 16,
-          columnWidths: { 2: 42.375, 3: 55.5 },
-          rowHeights: { 1: 30 },
-        },
-      ],
-    };
-
-    const data = modelToUniver(model);
-    const sheet = data.sheets["sheet-1"];
-    // Univer receives pixels (8.43 chars -> 64 px, 15pt -> 20px).
-    expect(sheet?.columnData).toEqual({ 2: { w: charWidthToPx(42.375) }, 3: { w: charWidthToPx(55.5) } });
-    expect(sheet?.rowData).toEqual({ 1: { h: rowHeightToPx(30) } });
-    expect(sheet?.defaultColumnWidth).toBe(charWidthToPx(9));
-    expect(sheet?.defaultRowHeight).toBe(rowHeightToPx(16));
-
-    // Round-trip back into a model in NATIVE units (chars/pt). Width round-trips
-    // are approximate (px integer rounding); heights round-trip exactly.
-    const back = univerToModel(data);
-    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(pxToCharWidth(charWidthToPx(42.375)), 6);
-    expect(back.sheets[0].columnWidths?.[3]).toBeCloseTo(pxToCharWidth(charWidthToPx(55.5)), 6);
-    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(42.375, 0); // ≈ original (within 0.5)
-    expect(back.sheets[0].columnWidths?.[3]).toBeCloseTo(55.5, 0);
-    expect(back.sheets[0].rowHeights?.[1]).toBeCloseTo(30, 6);
-    expect(back.sheets[0].defaultColumnWidth).toBeCloseTo(9, 6);
-    expect(back.sheets[0].defaultRowHeight).toBeCloseTo(pxToRowHeight(rowHeightToPx(16)), 6);
+    expect(sheet.columnWidths?.[2]).toBeCloseTo(charWidthToPx(42.375), 0);
+    expect(sheet.columnWidths?.[3]).toBeCloseTo(charWidthToPx(55.5), 0);
+    expect(sheet.rowHeights?.[1]).toBeCloseTo(rowHeightToPx(30), 6);
+    expect(sheet.rowHeights?.[2]).toBeCloseTo(rowHeightToPx(45), 6);
+    expect(sheet.defaultColumnWidth).toBeCloseTo(charWidthToPx(9), 0);
+    expect(sheet.defaultRowHeight).toBeCloseTo(15, 6);
   });
 });
 
-describe("Task 12b: ExcelJS <-> Univer unit conversion helpers", () => {
+describe("Task 12b: ExcelJS width/height <-> pixel conversion helpers", () => {
   it("charWidthToPx / rowHeightToPx map Excel defaults to px", () => {
-    expect(charWidthToPx(8.43)).toBe(64); // Excel default 8.43 chars
-    expect(rowHeightToPx(15)).toBe(20); // Excel default 15pt rows
+    // File's default font is SimSun 11 (MDW=8): 8.43 chars -> 67 px (not 64).
+    expect(charWidthToPx(8.43)).toBe(67);
+    // Row height value in the file IS the pixel height (== hpx), so it's kept.
+    expect(rowHeightToPx(15)).toBe(15);
   });
 
   it("pxToCharWidth / pxToRowHeight invert the forward conversion", () => {
-    expect(pxToCharWidth(64)).toBeCloseTo(8.43, 1);
-    expect(pxToRowHeight(20)).toBeCloseTo(15, 6);
-  });
-
-  it("modelToUniver emits column widths / row heights in px, univerToModel round-trips to native units", () => {
-    const model: WorkbookModel = {
-      activeSheet: 0,
-      sheets: [
-        {
-          name: "Layout",
-          rows: [[{ v: "a" }, { v: "b" }]],
-          columnWidths: { 2: 42.375 },
-          rowHeights: { 1: 30 },
-        },
-      ],
-    };
-
-    const data = modelToUniver(model);
-    const sheet = data.sheets["sheet-1"];
-    // 42.375 chars -> 302 px; 30pt -> 40 px.
-    expect(sheet?.columnData?.[2]?.w).toBe(302);
-    expect(sheet?.rowData?.[1]?.h).toBe(40);
-
-    const back = univerToModel(data);
-    expect(back.sheets[0].columnWidths?.[2]).toBeCloseTo(42.375, 0);
-    expect(back.sheets[0].rowHeights?.[1]).toBeCloseTo(30, 6);
+    expect(pxToCharWidth(67)).toBeCloseTo(8.43, 0);
+    expect(pxToRowHeight(15)).toBeCloseTo(15, 6);
   });
 });

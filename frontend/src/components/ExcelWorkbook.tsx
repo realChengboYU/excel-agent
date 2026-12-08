@@ -1,70 +1,15 @@
 /**
- * Univer-based Excel grid component.
+ * Hand-written spreadsheet view (replaces the Univer grid).
  *
- * Mounts a Univer instance into a DOM container, creates a workbook from a
- * `WorkbookModel`, and keeps the model in sync with the grid:
- *   - `onReady(univerAPI)` exposes the live facade for the agent.
- *   - `onModelChange(next)` is fired on every edit / sheet / active-sheet
- *     change with the rebuilt `WorkbookModel`.
- *   - a `ref`-based imperative handle (`applyModel(model)`) lets the agent push
- *     a new workbook in one call.
- *
- * The formula engine runs on the main thread (`workerURL` deliberately omitted
- * — the default), so no `univer.worker.ts` is required unless Univer errors or
- * formulas stop recalculating.
+ * Composes: FormulaBar + <SpreadsheetGrid> + SheetTabs.
+ * The grid is the source of truth for user edits; it reports changes through
+ * `onModelChange`. `applyModel(model)` lets the agent / toolbar push a new
+ * workbook in one call (it forwards to `onModelChange`).
  */
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { createUniver } from "@univerjs/presets";
-import type { FUniver, IDisposable } from "@univerjs/presets";
-import { LocaleType } from "@univerjs/presets";
-import { UniverSheetsCorePreset } from "@univerjs/preset-sheets-core";
-import { UniverSheetsSortPreset } from "@univerjs/preset-sheets-sort";
-import { UniverSheetsFilterPreset } from "@univerjs/preset-sheets-filter";
-import { UniverSheetsFindReplacePreset } from "@univerjs/preset-sheets-find-replace";
-import SheetsCoreZhCN from "@univerjs/preset-sheets-core/locales/zh-CN";
-
+import { forwardRef, useImperativeHandle, useState, useCallback, useEffect } from "react";
 import type { WorkbookModel } from "../lib/workbookModel";
-import { modelToUniver, univerToModel, charWidthToPx, rowHeightToPx } from "../lib/workbookAdapter";
-
-/**
- * Explicitly apply imported column widths / row heights onto a freshly created
- * Univer workbook. `createWorkbook(snapshot)` does not always honour
- * `columnData`/`rowData`, so imported columns stay narrow (`##`) and rows
- * auto-grow/clip (Task 12 root cause #2). This walks the live FWorksheet
- * facade (index-aligned with `model.sheets`) and forces the model's width/height
- * map using `setColumnWidths` (0-based column) and `setRowHeightsForced`
- * (0-based row, prevents auto-grow). Wrapped in try/catch so a layout failure
- * never blanks the grid.
- */
-function applyLayout(api: FUniver, model: WorkbookModel): void {
-  try {
-    const fWorkbook = api.getActiveWorkbook();
-    if (!fWorkbook) return;
-    const sheets = fWorkbook.getSheets();
-    const modelSheets = model.sheets;
-    sheets.forEach((fWorksheet, index) => {
-      const sheetModel = modelSheets[index];
-      if (!sheetModel) return;
-      const widths = sheetModel.columnWidths;
-      if (widths) {
-        for (const [col, w] of Object.entries(widths)) {
-          // Model stores ExcelJS char width; Univer setColumnWidths wants px (Task 12b).
-          fWorksheet.setColumnWidths(Number(col), 1, charWidthToPx(w));
-        }
-      }
-      const heights = sheetModel.rowHeights;
-      if (heights) {
-        for (const [row, h] of Object.entries(heights)) {
-          // Model stores ExcelJS pt; Univer setRowHeightsForced wants px (Task 12b).
-          fWorksheet.setRowHeightsForced(Number(row), 1, rowHeightToPx(h));
-        }
-      }
-    });
-  } catch (err) {
-    console.error("ExcelWorkbook: failed to apply imported column widths / row heights", err);
-  }
-}
+import SpreadsheetGrid from "./SpreadsheetGrid";
 
 export interface ExcelWorkbookHandle {
   /** Replace the workbook content with a new model (used to push agent actions). */
@@ -73,127 +18,158 @@ export interface ExcelWorkbookHandle {
 
 export interface ExcelWorkbookProps {
   model: WorkbookModel;
-  onReady?: (api: FUniver) => void;
   onModelChange?: (model: WorkbookModel) => void;
+  onSelectionChange?: (sel: { activeRow: number; activeCol: number; startRow: number; startCol: number; endRow: number; endCol: number }) => void;
 }
 
 const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
-  function ExcelWorkbook({ model, onReady, onModelChange }, ref) {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const apiRef = useRef<FUniver | null>(null);
-    const [mountError, setMountError] = useState<string | null>(null);
+  function ExcelWorkbook({ model, onModelChange, onSelectionChange }, ref) {
+    // Active cell tracked for the formula bar name box.
+    const [activeCell, setActiveCell] = useState<{ row: number; col: number }>({ row: 0, col: 0 });
+    const [formula, setFormula] = useState<string>("");
 
-    // Keep the latest model + callbacks in refs so the mount effect (which runs
-    // once) always sees fresh values without re-creating the Univer instance.
-    const modelRef = useRef(model);
-    modelRef.current = model;
-    const onReadyRef = useRef(onReady);
-    onReadyRef.current = onReady;
-    const onModelChangeRef = useRef(onModelChange);
-    onModelChangeRef.current = onModelChange;
-
-    useEffect(() => {
-      const container = containerRef.current;
-      if (!container) return;
-
-      let univer: ReturnType<typeof createUniver>["univer"] | null = null;
-      let disposables: IDisposable[] = [];
-
-      try {
-        const created = createUniver({
-          locale: LocaleType.ZH_CN,
-          locales: { [LocaleType.ZH_CN]: SheetsCoreZhCN },
-          presets: [
-            UniverSheetsCorePreset({ container, sheets: { enableFillHandle: true } }),
-            UniverSheetsSortPreset(),
-            UniverSheetsFilterPreset(),
-            UniverSheetsFindReplacePreset(),
-          ],
-        });
-        univer = created.univer;
-        const { univerAPI } = created;
-
-        // Create the workbook from the model we were mounted with.
-        apiRef.current = univerAPI;
-        univerAPI.createWorkbook(modelToUniver(modelRef.current));
-        applyLayout(univerAPI, modelRef.current);
-        onReadyRef.current?.(univerAPI);
-
-        const rebuild = () => {
-          try {
-            const wb = univerAPI.getActiveWorkbook();
-            if (!wb) return;
-            const next = univerToModel(wb.save());
-            const sheets = wb.getSheets();
-            const active = wb.getActiveSheet();
-            const activeIndex = sheets.findIndex((s) => s.getSheetId() === active?.getSheetId());
-            next.activeSheet = Math.max(0, activeIndex);
-            onModelChangeRef.current?.(next);
-          } catch (err) {
-            // Keep the grid alive even if a single rebuild fails.
-            console.error("ExcelWorkbook: failed to rebuild model from Univer", err);
-          }
-        };
-
-        disposables = [
-          univerAPI.addEvent(univerAPI.Event.SheetValueChanged, rebuild),
-          univerAPI.addEvent(univerAPI.Event.ActiveSheetChanged, rebuild),
-          univerAPI.addEvent(univerAPI.Event.SheetCreated, rebuild),
-          univerAPI.addEvent(univerAPI.Event.SheetDeleted, rebuild),
-          univerAPI.addEvent(univerAPI.Event.SheetNameChanged, rebuild),
-        ];
-
-        return () => {
-          for (const d of disposables) d?.dispose?.();
-          univer?.dispose();
-          apiRef.current = null;
-        };
-      } catch (err) {
-        // Without an error boundary, an uncaught throw on mount would blank the
-        // whole app. Surface a fallback state instead so the page stays alive.
-        console.error("ExcelWorkbook: failed to initialize Univer", err);
-        univer?.dispose();
-        apiRef.current = null;
-        setMountError(err instanceof Error ? err.message : String(err));
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    const updateModel = useCallback(
+      (next: WorkbookModel) => onModelChange?.(next),
+      [onModelChange]
+    );
 
     useImperativeHandle(
       ref,
-      () => ({
-        applyModel(m: WorkbookModel) {
-          const api = apiRef.current;
-          if (!api) return;
-          try {
-            const wb = api.getActiveWorkbook();
-            if (wb) api.disposeUnit(wb.getId());
-            api.createWorkbook(modelToUniver(m));
-            applyLayout(api, m);
-          } catch (err) {
-            // If createWorkbook throws after disposeUnit, the grid is left empty
-            // without unwinding — surface the error instead of silently blanking.
-            console.error("ExcelWorkbook: failed to apply model", err);
-            setMountError(err instanceof Error ? err.message : String(err));
-          }
-        },
-      }),
-      []
+      () => ({ applyModel: (m) => updateModel(m) }),
+      [updateModel]
     );
 
-    if (mountError) {
-      return (
-        <div className="excel-workbook">
-          <div role="alert" className="excel-workbook-error">
-            Spreadsheet grid failed to load: {mountError}
-          </div>
-        </div>
-      );
-    }
+    const sheet = model.sheets[model.activeSheet];
+    const activeRow = sheet?.rows[activeCell.row];
+    const activeCellData = activeRow?.[activeCell.col];
+    const activeValue = activeCellData?.v ?? "";
+    const activeRef = `${String.fromCharCode(65 + activeCell.col)}${activeCell.row + 1}`;
+
+    const handleActiveCellChange = useCallback((row: number, col: number) => {
+      setActiveCell({ row, col });
+      const sh = model.sheets[model.activeSheet];
+      setFormula(sh?.rows[row]?.[col]?.v != null ? String(sh.rows[row][col].v) : "");
+    }, [model]);
+
+    // Keep the formula bar in sync when the model is swapped (e.g. an import).
+    const activeSheetId = model.sheets[model.activeSheet]?.name;
+    useEffect(() => {
+      const sh = model.sheets[model.activeSheet];
+      const v = sh?.rows[activeCell.row]?.[activeCell.col]?.v;
+      setFormula(v == null ? "" : String(v));
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [model, activeSheetId]);
+
+    const handleFormulaChange = useCallback((value: string) => {
+      setFormula(value);
+    }, []);
+
+    const handleFormulaCommit = useCallback(() => {
+      // Write the formula-bar value into the active cell.
+      const sh = model.sheets[model.activeSheet];
+      if (!sh) return;
+      const row = sh.rows[activeCell.row];
+      if (!row) return;
+      const next = {
+        ...model,
+        sheets: model.sheets.map((s, i) =>
+          i === model.activeSheet
+            ? {
+                ...s,
+                rows: s.rows.map((r2, rIdx) =>
+                  rIdx === activeCell.row
+                    ? r2.map((cc, cIdx) => (cIdx === activeCell.col ? { ...(cc ?? {}), v: formula } : cc))
+                    : r2
+                ),
+              }
+            : s
+        ),
+      };
+      updateModel(next);
+    }, [model, activeCell, formula, updateModel]);
+
+    // Rebuild `formula` when the active cell's value changes (e.g. a drag edit).
+    const shownFormula = String(sheet?.rows[activeCell.row]?.[activeCell.col]?.v ?? "");
+    const formulaBarValue = formula !== "" || shownFormula === "" ? formula : shownFormula;
+
+    const switchSheet = useCallback(
+      (index: number) => {
+        updateModel({ ...model, activeSheet: index });
+        setActiveCell({ row: 0, col: 0 });
+        setFormula("");
+      },
+      [model, updateModel]
+    );
+
+    const addSheet = useCallback(() => {
+      const names = new Set(model.sheets.map((s) => s.name));
+      let n = model.sheets.length + 1;
+      let name = `Sheet${n}`;
+      while (names.has(name)) name = `Sheet${++n}`;
+      const next: WorkbookModel = {
+        ...model,
+        activeSheet: model.sheets.length,
+        sheets: [...model.sheets, { name, rows: [[]] }],
+      };
+      updateModel(next);
+      setActiveCell({ row: 0, col: 0 });
+      setFormula("");
+    }, [model, updateModel]);
 
     return (
-      <div className="excel-workbook">
-        <div ref={containerRef} className="excel-workbook-container" />
+      <div className="excel-workbook" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+        {/* Formula bar */}
+        <div className="formula-bar" style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderBottom: "1px solid rgba(0,0,0,0.08)", background: "#fbfbfd" }}>
+          <span style={{ minWidth: 62, fontSize: 12, color: "#6e6e73", textAlign: "center", border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, padding: "3px 4px", background: "#fff", userSelect: "text" }}>{activeRef}</span>
+          <span style={{ color: "#6e6e73", fontSize: 13, fontStyle: "italic", userSelect: "none" }}>fx</span>
+          <input
+            style={{ flex: 1, fontSize: 13, padding: "4px 8px", border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, outline: "none", background: "#fff", color: "#1d1d1f" }}
+            value={formulaBarValue}
+            onChange={(e) => handleFormulaChange(e.target.value)}
+            onBlur={handleFormulaCommit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); handleFormulaCommit(); }
+            }}
+          />
+        </div>
+
+        {/* Grid */}
+        <div style={{ flex: 1, minHeight: 0 }}>
+          <SpreadsheetGrid
+            model={model}
+            onModelChange={updateModel}
+            onActiveCellChange={handleActiveCellChange}
+            onSelectionChange={onSelectionChange}
+          />
+        </div>
+
+        {/* Sheet tabs */}
+        <div className="sheet-tabs" style={{ display: "flex", alignItems: "center", gap: 0, borderTop: "1px solid rgba(0,0,0,0.08)", background: "#fbfbfd", overflowX: "auto", padding: "2px 6px" }}>
+          <button
+            type="button"
+            onClick={addSheet}
+            title="新建工作表"
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, marginRight: 4, border: "none", background: "transparent", color: "#0071e3", fontSize: 18, lineHeight: 1, cursor: "pointer", borderRadius: 6, flexShrink: 0 }}
+          >+</button>
+          {model.sheets.map((s, i) => (
+            <button
+              key={s.name + i}
+              onClick={() => switchSheet(i)}
+              style={{
+                padding: "5px 14px",
+                fontSize: 12,
+                border: "none",
+                background: i === model.activeSheet ? "#fff" : "transparent",
+                color: i === model.activeSheet ? "#1d1d1f" : "#6e6e73",
+                borderBottom: i === model.activeSheet ? "2px solid #0071e3" : "2px solid transparent",
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
       </div>
     );
   }

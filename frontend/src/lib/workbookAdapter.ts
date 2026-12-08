@@ -7,13 +7,9 @@
  *
  * # Styles (full fidelity)
  *
- * `Cell.c` (`CellStyle`) is mapped to Univer `IStyleData` (Univer UI) and to
- * ExcelJS `cell.style` (xlsx import/export). `modelToUniver` / `univerToModel`
- * map `CellStyle` <-> `IStyleData` (bold `bl`, italic `it`, underline `ul`,
- * strike `st`, font size `fs`, font family `ff`/`eastAsiaFontFamily`, number
- * format `n.pattern`, font colour `cl`, fill `bg`, alignment `ht`/`vt`, wrap
- * `tb`, border `bd`). `excelJSToModel` / `modelToExcelJS` map `CellStyle` <->
- * ExcelJS `cell.style` and preserve theme/indexed/tint colors, per-side border
+ * `Cell.c` (`CellStyle`) is mapped to ExcelJS `cell.style` (xlsx import/export)
+ * and back. `excelJSToModel` / `modelToExcelJS` map `CellStyle` <-> ExcelJS
+ * `cell.style` and preserve theme/indexed/tint colors, per-side border
  * style+color, wrap/readingOrder and merges.
  *
  * # Color convention
@@ -22,11 +18,11 @@
  * `argb`/`hex`/`theme`/`tint`/`indexed` intact so theme- and indexed-colours
  * round-trip instead of being flattened to rgb. `resolveColor` is the display
  * helper (`#RRGGBB`). ExcelJS uses 8-digit ARGB (`FFRRGGBB`), theme (`theme`),
- * tint (`tint`) and palette (`indexed`); Univer uses `#RRGGBB` (`rgb`) and
- * theme (`th`). We convert symmetrically.
+ * tint (`tint`) and palette (`indexed`). We convert symmetrically.
  */
 
 import ExcelJS from "exceljs";
+import * as XLSX from "xlsx";
 import type {
   Workbook as ExcelWorkbook,
   Worksheet as ExcelWorksheet,
@@ -40,22 +36,6 @@ import type {
   FillPattern,
   Fill,
 } from "exceljs";
-import {
-  LocaleType,
-  HorizontalAlign,
-  VerticalAlign,
-  BorderStyleTypes,
-  WrapStrategy,
-  TextDecoration,
-} from "@univerjs/presets";
-import type {
-  IWorkbookData,
-  IWorksheetData,
-  ICellData,
-  IStyleData,
-  IRange,
-  IColorStyle,
-} from "@univerjs/presets";
 import type {
   WorkbookModel,
   SheetModel,
@@ -64,8 +44,7 @@ import type {
   ColorRef,
   BorderSide,
 } from "./workbookModel";
-import { resolveColor } from "./workbookModel";
-import { indexToCol, parseRange } from "./a1";
+import { parseRange } from "./a1";
 
 /* ------------------------------------------------------------------ */
 /* Color normalization (kept for backward-compat exports)              */
@@ -92,30 +71,109 @@ export function normalizeColor(value?: string | null | undefined | void): string
 }
 
 /* ------------------------------------------------------------------ */
-/* ExcelJS <-> Univer unit conversion (Task 12b)                       */
+/* ExcelJS width/height <-> pixel conversion                           */
 /* ------------------------------------------------------------------ */
 
-// ExcelJS column width (characters of the default-font "0") -> Univer pixels.
-// Excel's default column is 8.43 chars -> 64 px, so MDW (max digit width) is
-// ~7 px plus 5 px padding. Applied only at the Univer boundary; the model keeps
-// native char widths so modelToExcelJS round-trips losslessly.
+// Column width (chars of the default-font "0") -> pixels.
+// The source file's default font is SimSun (宋体) 11, whose max digit width
+// (MDW) is 8 px — the SAME value docentra reads directly from `!cols[].wpx`
+// (e.g. width 12.625 -> 101 px, 42.375 -> 339 px, 55.5 -> 444 px). The OOXML
+// formula px = trunc(((256*w + trunc(128/MDW)) / 256) * MDW) simplifies, for
+// MDW=8, to floor(8*w + 0.5), which reproduces those wpx values exactly.
 export function charWidthToPx(chars: number): number {
-  return Math.round(chars * 7) + 5;
+  return Math.floor(chars * 8 + 0.5);
 }
-// ExcelJS row height (points) -> Univer pixels (96 dpi: 1 pt = 4/3 px). 15 pt -> 20 px.
+// Row height -> pixels. Docentra uses the file's `!rows[].hpx` directly, and
+// the stored `ht`/`hpx` value already IS the pixel height (it equals `ht`, not
+// pt*4/3). Scaling by 4/3 inflated rows and produced the vertical gaps the user
+// saw, so the value is used as-is (35.1 -> 35 px, 86.25 -> 86 px).
 export function rowHeightToPx(pts: number): number {
-  return Math.round((pts * 4) / 3);
+  return Math.round(pts);
 }
-// Inverse for univerToModel, so rebuilt models stay in native chars/pt:
+// Inverse for the px->chars direction (modelToExcelJS export): (8*w+0.5)=px.
 export function pxToCharWidth(px: number): number {
-  return (px - 5) / 7;
+  return (px - 0.5) / 8;
 }
 export function pxToRowHeight(px: number): number {
-  return (px * 3) / 4;
+  return px; // row height value is already the pixel height (hpx == ht).
 }
 
 /* ------------------------------------------------------------------ */
-/* ColorRef <-> ExcelJS / Univer                                       */
+/* Pixel layout from the raw file (SheetJS, same as docentra)          */
+/* ------------------------------------------------------------------ */
+
+export interface SheetPixelDimensions {
+  /** 0-based column index -> pixel width, excluding default-width columns. */
+  columns: Record<number, number>;
+  /** 0-based row index -> pixel height. */
+  rows: Record<number, number>;
+}
+
+/**
+ * Read a workbook's real pixel column widths / row heights straight from the
+ * raw OOXML via SheetJS — the same approach docentra's `xlsxImport.ts` uses.
+ *
+ * ExcelJS only exposes column widths in characters and row heights as the
+ * stored `ht` value, so re-deriving pixels from them depends on the default
+ * font's max digit width (MDW) and goes wrong when that font isn't the assumed
+ * one (e.g. a 宋体/SimSun workbook needs MDW=8, not the 7 a Calibri default
+ * implies). SheetJS exposes `!cols[].wpx` / `!rows[].hpx`, which are the exact
+ * pixel sizes the file itself stores, so they are used as-is.
+ *
+ * Cells, values, styles and merges still come from ExcelJS (`excelJSToModel`);
+ * this only supplies the authoritative pixel geometry.
+ */
+export function readSheetPixelDimensions(data: ArrayBuffer): Record<string, SheetPixelDimensions> {
+  const wb = XLSX.read(data, { type: "array", cellStyles: true });
+  const out: Record<string, SheetPixelDimensions> = {};
+  for (const name of wb.SheetNames) {
+    const ws = wb.Sheets[name];
+    const columns: Record<number, number> = {};
+    const rawCols = ws?.["!cols"] ?? [];
+    // The default column width is applied to every trailing column; the file
+    // expands `!cols` to one entry per column, so the last entry's wpx is the
+    // default. Columns whose wpx differs from it are the explicitly sized ones.
+    const defaultWpx = rawCols.length ? (rawCols[rawCols.length - 1]?.wpx ?? 72) : 72;
+    for (let i = 0; i < rawCols.length; i++) {
+      const wpx = rawCols[i]?.wpx;
+      if (typeof wpx === "number" && Math.abs(wpx - defaultWpx) > 1e-9) {
+        columns[i] = wpx;
+      }
+    }
+
+    const rows: Record<number, number> = {};
+    const rawRows = ws?.["!rows"] ?? [];
+    for (let i = 0; i < rawRows.length; i++) {
+      const hpx = rawRows[i]?.hpx;
+      if (typeof hpx === "number") rows[i] = hpx;
+    }
+
+    out[name] = { columns, rows };
+  }
+  return out;
+}
+
+/**
+ * Overwrite a model's per-sheet pixel geometry with the exact values read from
+ * the file by `readSheetPixelDimensions`. `defaultColumnWidth` / `defaultRowHeight`
+ * are left as `excelJSToModel` computed them (from the sheet's sheetFormatPr);
+ * only the explicitly-sized columns / rows are replaced so the grid matches the
+ * source file's real pixel layout.
+ */
+export function applyPixelDimensions(
+  model: WorkbookModel,
+  dims: Record<string, SheetPixelDimensions>
+): void {
+  for (const sheet of model.sheets) {
+    const d = dims[sheet.name];
+    if (!d) continue;
+    if (Object.keys(d.columns).length > 0) sheet.columnWidths = d.columns;
+    if (Object.keys(d.rows).length > 0) sheet.rowHeights = d.rows;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* ColorRef <-> ExcelJS                                               */
 /* ------------------------------------------------------------------ */
 
 /** A loose ExcelJS color (its `Color` type only declares argb/theme). */
@@ -148,83 +206,6 @@ function colorRefToExcel(color?: ColorRef): ExcelColor | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** Build a Univer `IColorStyle` from a `ColorRef` (theme token when present). */
-function colorRefToUniver(color?: ColorRef): IColorStyle | undefined {
-  if (!color) return undefined;
-  if (color.theme != null) return { th: color.theme };
-  const rgb = resolveColor(color);
-  if (rgb) return { rgb };
-  return undefined; // indexed-only has no Univer equivalent; drop for display
-}
-
-/** Read a Univer `IColorStyle` back into a `ColorRef`. */
-function univerColorToModel(color?: IColorStyle | null | undefined | void): ColorRef | undefined {
-  if (!color) return undefined;
-  const r: ColorRef = {};
-  if (color.th != null) r.theme = color.th;
-  if (color.rgb) r.argb = `FF${color.rgb.replace(/^#/, "").toUpperCase()}`;
-  return Object.keys(r).length > 0 ? r : undefined;
-}
-
-/* ------------------------------------------------------------------ */
-/* Alignment / border maps (Univer enum values, verified in .d.ts)    */
-/* ------------------------------------------------------------------ */
-
-const HT_TO_UNIVER: Record<string, number> = {
-  left: HorizontalAlign.LEFT,
-  center: HorizontalAlign.CENTER,
-  right: HorizontalAlign.RIGHT,
-  justify: HorizontalAlign.JUSTIFIED,
-  fill: HorizontalAlign.DISTRIBUTED,
-  centerContinuous: HorizontalAlign.CENTER,
-  distributed: HorizontalAlign.DISTRIBUTED,
-};
-const VT_TO_UNIVER: Record<string, number> = {
-  top: VerticalAlign.TOP,
-  middle: VerticalAlign.MIDDLE,
-  bottom: VerticalAlign.BOTTOM,
-};
-const HT_TO_MODEL: Record<number, CellStyle["align"]> = {
-  [HorizontalAlign.LEFT]: "left",
-  [HorizontalAlign.CENTER]: "center",
-  [HorizontalAlign.RIGHT]: "right",
-  [HorizontalAlign.JUSTIFIED]: "justify",
-  [HorizontalAlign.DISTRIBUTED]: "distributed",
-};
-const VT_TO_MODEL: Record<number, CellStyle["valign"]> = {
-  [VerticalAlign.TOP]: "top",
-  [VerticalAlign.MIDDLE]: "middle",
-  [VerticalAlign.BOTTOM]: "bottom",
-};
-
-/** ExcelJS border style string -> Univer `BorderStyleTypes`. */
-const BORDER_STYLE_TO_UNIVER: Record<string, BorderStyleTypes> = {
-  thin: BorderStyleTypes.THIN,
-  hair: BorderStyleTypes.HAIR,
-  dotted: BorderStyleTypes.DOTTED,
-  dashed: BorderStyleTypes.DASHED,
-  dashDot: BorderStyleTypes.DASH_DOT,
-  dashDotDot: BorderStyleTypes.DASH_DOT_DOT,
-  double: BorderStyleTypes.DOUBLE,
-  medium: BorderStyleTypes.MEDIUM,
-  mediumDashed: BorderStyleTypes.MEDIUM_DASHED,
-  mediumDashDot: BorderStyleTypes.MEDIUM_DASH_DOT,
-  mediumDashDotDot: BorderStyleTypes.MEDIUM_DASH_DOT_DOT,
-  slantDashDot: BorderStyleTypes.SLANT_DASH_DOT,
-  thick: BorderStyleTypes.THICK,
-};
-/** Univer `BorderStyleTypes` -> ExcelJS border style string. */
-const UNIVER_TO_BORDER_STYLE: Record<number, string> = Object.fromEntries(
-  Object.entries(BORDER_STYLE_TO_UNIVER).map(([k, v]) => [v, k])
-);
-
-function borderStyleToUniver(style: string): BorderStyleTypes {
-  return BORDER_STYLE_TO_UNIVER[style] ?? BorderStyleTypes.THIN;
-}
-function borderStyleToModel(style: number): string | undefined {
-  return style === BorderStyleTypes.NONE ? undefined : (UNIVER_TO_BORDER_STYLE[style] ?? "thin");
-}
-
 /** Build an ExcelJS border side object from a model side. */
 function borderModelToExcelJS(side?: BorderSide): Partial<Border> | undefined {
   if (!side?.style) return undefined;
@@ -235,159 +216,8 @@ function borderModelToExcelJS(side?: BorderSide): Partial<Border> | undefined {
 }
 
 /* ------------------------------------------------------------------ */
-/* CellStyle <-> Univer IStyleData                                     */
+/* Cell grid helpers                                                  */
 /* ------------------------------------------------------------------ */
-
-/** Map a model underline flag/type to a Univer `ITextDecoration`. */
-function underlineToUniver(u: boolean | string): Record<string, unknown> {
-  if (u === "double" || u === "doubleAccounting") return { s: TextDecoration.DOUBLE, c: 1 };
-  return { s: TextDecoration.SINGLE, c: 1 };
-}
-/** Map a Univer `ITextDecoration` (under-/strike) back to a model flag/type. */
-function decorationToModel(d: { s?: number } | null | undefined): boolean | string | undefined {
-  if (!d) return undefined;
-  if (d.s === TextDecoration.DOUBLE) return "double";
-  return true;
-}
-
-/**
- * Convert a single app `Cell` (`{ v, f, c }`) into Univer `ICellData`.
- *
- * Formula cells (`f` starting with `=`) are written as `{ f }` only, matching
- * Univer's `setValue`/`ICellData` semantics (a formula stores its source in `f`
- * and lets the engine compute `v`). Plain cells write their value `v`. The
- * model's `c` style maps into `ICellData.s`.
- */
-function cellToUniver(cell: Cell): ICellData {
-  const out: ICellData = {};
-  if (typeof cell.f === "string" && cell.f.startsWith("=")) {
-    out.f = cell.f;
-  } else if (cell.v !== undefined && cell.v !== null) {
-    out.v = cell.v as string | number | boolean;
-  }
-  if (cell.c) {
-    const s: Record<string, unknown> = {};
-    if (cell.c.bold) s.bl = 1;
-    if (cell.c.italic) s.it = 1;
-    if (cell.c.underline) s.ul = underlineToUniver(cell.c.underline);
-    if (cell.c.strike) s.st = { s: TextDecoration.SINGLE, c: 1 };
-    if (typeof cell.c.numFmt === "string" && cell.c.numFmt.length > 0) {
-      s.n = { pattern: cell.c.numFmt };
-    }
-    if (cell.c.fontSize != null) s.fs = cell.c.fontSize;
-    if (cell.c.fontFamily) s.ff = cell.c.fontFamily;
-    if (cell.c.eastAsiaFontFamily) s.eastAsiaFontFamily = cell.c.eastAsiaFontFamily;
-    const cl = colorRefToUniver(cell.c.color);
-    if (cl) s.cl = cl;
-    const bg = colorRefToUniver(cell.c.fill);
-    if (bg) s.bg = bg;
-    if (cell.c.align) s.ht = HT_TO_UNIVER[cell.c.align];
-    if (cell.c.valign) s.vt = VT_TO_UNIVER[cell.c.valign];
-    if (cell.c.wrapText != null) s.tb = cell.c.wrapText ? WrapStrategy.WRAP : WrapStrategy.CLIP;
-    if (cell.c.border) s.bd = borderToUniver(cell.c.border);
-    if (Object.keys(s).length > 0) out.s = s as IStyleData;
-  }
-  return out;
-}
-
-/** Model per-side borders -> Univer `bd` (only sides with a style are emitted). */
-function borderToUniver(border: NonNullable<CellStyle["border"]>): Record<string, unknown> {
-  const bd: Record<string, unknown> = {};
-  const keyMap: Record<keyof NonNullable<CellStyle["border"]>, string> = {
-    top: "t",
-    bottom: "b",
-    left: "l",
-    right: "r",
-  };
-  (Object.keys(keyMap) as Array<keyof NonNullable<CellStyle["border"]>>).forEach((side) => {
-    const s = border[side];
-    if (s?.style) {
-      bd[keyMap[side]] = {
-        s: borderStyleToUniver(s.style),
-        cl: colorRefToUniver(s.color) ?? { rgb: "#000000" },
-      };
-    }
-  });
-  return bd;
-}
-
-/**
- * Convert a `WorkbookModel` into Univer's `IWorkbookData` snapshot shape.
- *
- * Univer's `IWorksheetData.cellData` is an `IObjectMatrixPrimitiveType<ICellData>`
- * — a two-level object keyed by zero-based row, then zero-based column
- * (`{ [row]: { [col]: ICellData } }`). Merged ranges are emitted as
- * `mergeData` (Univer `IRange`, 0-based, end-exclusive).
- */
-export function modelToUniver(model: WorkbookModel): IWorkbookData {
-  const workbookId = `wb-${Date.now().toString(36)}`;
-  const sheetOrder: string[] = [];
-  const sheets: Record<string, Partial<IWorksheetData>> = {};
-  const styles: Record<string, IStyleData | null> = {};
-
-  model.sheets.forEach((sheet, index) => {
-    const sheetId = `sheet-${index + 1}`;
-    sheetOrder.push(sheetId);
-
-    const rowCount = sheet.rows.length;
-    const columnCount = sheet.rows.reduce((max, row) => Math.max(max, row.length), 0);
-
-    const cellData: Record<number, Record<number, ICellData>> = {};
-    sheet.rows.forEach((row, r) => {
-      row.forEach((cell, c) => {
-        const d = cellToUniver(cell);
-        if (d.v !== undefined || d.f !== undefined || d.s !== undefined) {
-          (cellData[r] ??= {})[c] = d;
-        }
-      });
-    });
-
-    const out: Partial<IWorksheetData> = {
-      id: sheetId,
-      name: sheet.name,
-      rowCount,
-      columnCount,
-      cellData,
-    };
-    if (sheet.merges?.length) {
-      out.mergeData = sheet.merges
-        .map(a1ToRange)
-        .filter((r): r is IRange => r !== null);
-    }
-    // Column widths / row heights -> Univer `columnData` / `rowData`, plus the
-    // sheet default size, so the imported layout isn't collapsed (Task 11).
-    // Univer expects pixels; the model stores native ExcelJS chars/pt, so convert
-    // at this boundary only (Task 12b) — modelToExcelJS keeps the native units.
-    if (sheet.columnWidths) {
-      const colData: Record<number, { w: number }> = {};
-      for (const [c, w] of Object.entries(sheet.columnWidths)) {
-        colData[Number(c)] = { w: charWidthToPx(w) };
-      }
-      out.columnData = colData;
-    }
-    if (sheet.rowHeights) {
-      const rowData: Record<number, { h: number }> = {};
-      for (const [r, h] of Object.entries(sheet.rowHeights)) {
-        rowData[Number(r)] = { h: rowHeightToPx(h) };
-      }
-      out.rowData = rowData;
-    }
-    if (sheet.defaultColumnWidth != null) out.defaultColumnWidth = charWidthToPx(sheet.defaultColumnWidth);
-    if (sheet.defaultRowHeight != null) out.defaultRowHeight = rowHeightToPx(sheet.defaultRowHeight);
-
-    sheets[sheetId] = out;
-  });
-
-  return {
-    id: workbookId,
-    name: "Workbook",
-    appVersion: "1.6.3",
-    locale: LocaleType.ZH_CN,
-    styles,
-    sheetOrder,
-    sheets,
-  };
-}
 
 /** Whether a cell has no stored value and no formula. */
 function isEmptyCell(cell: Cell): boolean {
@@ -409,149 +239,6 @@ function trimGrid(rows: Cell[][]): Cell[][] {
   }
 
   return kept.map((row) => row.slice(0, colEnd));
-}
-
-/**
- * Resolve a cell's Univer style reference (`cd.s`) into the app's `Cell.c`.
- *
- * Univer's `ICellData.s` is `IStyleData | string`: `modelToUniver` writes an
- * inline `IStyleData` object, while the live engine's snapshot serializer
- * (`wb.save()`) stores a style-id string that points into the workbook-level
- * `styles` map. Handle both. Read back the fields the model carries.
- */
-function styleToCellStyle(
-  s: IStyleData | string | null | undefined | void,
-  styles: Record<string, IStyleData | null | undefined | void>
-): Cell["c"] | undefined {
-  const style = typeof s === "string" ? styles[s] : s;
-  if (!style) return undefined;
-  const out: NonNullable<Cell["c"]> = {};
-  if (style.bl) out.bold = Boolean(style.bl);
-  if (style.it) out.italic = Boolean(style.it);
-  if (style.ul) out.underline = decorationToModel(style.ul);
-  if (style.st) out.strike = true;
-  if (style.n?.pattern) out.numFmt = style.n.pattern;
-  if (style.fs != null) out.fontSize = style.fs;
-  if (style.ff) out.fontFamily = style.ff;
-  if (style.eastAsiaFontFamily) out.eastAsiaFontFamily = style.eastAsiaFontFamily;
-  const color = univerColorToModel(style.cl);
-  if (color) out.color = color;
-  const fill = univerColorToModel(style.bg);
-  if (fill) out.fill = fill;
-  if (style.ht) {
-    const a = HT_TO_MODEL[style.ht as number];
-    if (a) out.align = a;
-  }
-  if (style.vt) {
-    const v = VT_TO_MODEL[style.vt as number];
-    if (v) out.valign = v;
-  }
-  if (style.tb != null) out.wrapText = style.tb === WrapStrategy.WRAP;
-  if (style.bd) {
-    const border: NonNullable<Cell["c"]>["border"] = {};
-    const keyMap: Record<"t" | "b" | "l" | "r", "top" | "bottom" | "left" | "right"> = {
-      t: "top",
-      b: "bottom",
-      l: "left",
-      r: "right",
-    };
-    (["t", "b", "l", "r"] as const).forEach((k) => {
-      const side = style.bd?.[k];
-      if (side?.s) {
-        const sideObj: BorderSide = { style: borderStyleToModel(side.s) };
-        const col = univerColorToModel(side.cl);
-        if (col) sideObj.color = col;
-        border[keyMap[k]] = sideObj;
-      }
-    });
-    if (Object.keys(border).length > 0) out.border = border;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
-/**
- * Convert a Univer `IWorkbookData` snapshot back into a `WorkbookModel`.
- *
- * Reads each sheet's `cellData` matrix back into `Cell[][]` rows and trims
- * trailing empty rows/columns so the model only reflects populated data. The
- * active sheet index is not part of the workbook snapshot; callers that need it
- * should set it on the returned model.
- */
-export function univerToModel(data: IWorkbookData): WorkbookModel {
-  const styles = data.styles ?? {};
-  const sheets: SheetModel[] = data.sheetOrder.map((sheetId) => {
-    const ws = data.sheets[sheetId];
-    const name = ws?.name ?? sheetId;
-    const rowCount = ws?.rowCount ?? 0;
-    const columnCount = ws?.columnCount ?? 0;
-    const cellData = ws?.cellData ?? {};
-
-    const rows: Cell[][] = [];
-    for (let r = 0; r < rowCount; r++) {
-      const rowCells = cellData[r] ?? {};
-      const row: Cell[] = [];
-      for (let c = 0; c < columnCount; c++) {
-        const cd = rowCells[c];
-        if (!cd) {
-          row.push({ v: null });
-        } else {
-          const style = styleToCellStyle(cd.s, styles);
-          const cell: Cell = { v: cd.v ?? null, f: cd.f ?? undefined };
-          if (style) cell.c = style;
-          row.push(cell);
-        }
-      }
-      rows.push(row);
-    }
-
-    const merges = ws?.mergeData?.map(rangeToA1).filter(Boolean) as string[] | undefined;
-    const sheet: SheetModel = { name, rows: trimGrid(rows) };
-    if (merges?.length) sheet.merges = merges;
-
-    // Read back column widths / row heights / default size from the snapshot so
-    // a model built from Univer keeps the imported layout (Task 11). Univer stores
-    // pixels; convert back to native ExcelJS chars/pt so a later modelToExcelJS
-    // writes correct values (Task 12b). Round-trip is approximate for widths.
-    const columnWidths: Record<number, number> = {};
-    if (ws?.columnData) {
-      for (const [c, col] of Object.entries(ws.columnData)) {
-        if (col?.w != null) columnWidths[Number(c)] = pxToCharWidth(col.w);
-      }
-    }
-    const rowHeights: Record<number, number> = {};
-    if (ws?.rowData) {
-      for (const [r, row] of Object.entries(ws.rowData)) {
-        if (row?.h != null) rowHeights[Number(r)] = pxToRowHeight(row.h);
-      }
-    }
-    if (Object.keys(columnWidths).length > 0) sheet.columnWidths = columnWidths;
-    if (Object.keys(rowHeights).length > 0) sheet.rowHeights = rowHeights;
-    if (ws?.defaultColumnWidth != null) sheet.defaultColumnWidth = pxToCharWidth(ws.defaultColumnWidth);
-    if (ws?.defaultRowHeight != null) sheet.defaultRowHeight = pxToRowHeight(ws.defaultRowHeight);
-    return sheet;
-  });
-
-  return { sheets, activeSheet: 0 };
-}
-
-/* ------------------------------------------------------------------ */
-/* Merge range helpers (A1 string <=> Univer IRange)                   */
-/* ------------------------------------------------------------------ */
-
-/** Univer `IRange` (0-based, end-exclusive) -> A1 string like `A1:C1`. */
-function rangeToA1(r: IRange): string {
-  return `${indexToCol(r.startColumn)}${r.startRow + 1}:${indexToCol(Math.max(r.startColumn, r.endColumn - 1))}${r.endRow}`;
-}
-/** A1 string like `A1:C1` -> Univer `IRange` (0-based, end-exclusive). */
-function a1ToRange(a1: string): IRange | null {
-  const r = parseRange(a1);
-  if (!r) return null;
-  return {
-    startRow: r.start.row - 1,
-    startColumn: r.start.col,
-    endRow: r.end.row,
-    endColumn: r.end.col + 1,
-  };
 }
 
 /**
@@ -679,9 +366,9 @@ function excelCellToStyle(style: Partial<ExcelStyle>, hasContent: boolean): Cell
 }
 
 /**
- * Unwrap an ExcelJS cell value into a primitive that Univer can render (or
- * `null` for empty). ExcelJS stores several rich value shapes as objects, and
- * passing those straight to Univer's `String()` renders `[object Object]`
+ * Unwrap an ExcelJS cell value into a primitive the model can carry (or `null`
+ * for empty). ExcelJS stores several rich value shapes as objects, and passing
+ * those straight to a renderer displays `[object Object]`
  * (Task 11 root cause #1). Handling:
  *   - `null`/`undefined` -> `null`.
  *   - `string`/`number`/`boolean` -> as-is.
@@ -768,25 +455,33 @@ function readSheetCells(ws: ExcelWorksheet): Cell[][] {
 function readSheetLayout(
   ws: ExcelWorksheet
 ): Pick<SheetModel, "columnWidths" | "rowHeights" | "defaultColumnWidth" | "defaultRowHeight"> {
-  const defaultColumnWidth =
-    typeof ws.properties.defaultColWidth === "number" ? ws.properties.defaultColWidth : 9;
-  const defaultRowHeight =
-    typeof ws.properties.defaultRowHeight === "number" ? ws.properties.defaultRowHeight : 15;
+  const defaultColumnWidth = charWidthToPx(
+    typeof ws.properties.defaultColWidth === "number" ? ws.properties.defaultColWidth : 9
+  );
+  const defaultRowHeight = rowHeightToPx(
+    typeof ws.properties.defaultRowHeight === "number" ? ws.properties.defaultRowHeight : 15
+  );
 
   const columnWidths: Record<number, number> = {};
   const cols = ws.columns ?? [];
   for (let i = 0; i < cols.length; i++) {
     const w = cols[i]?.width;
-    if (typeof w === "number" && Math.abs(w - defaultColumnWidth) > 1e-9) {
-      columnWidths[i] = w;
+    if (typeof w === "number") {
+      const px = charWidthToPx(w);
+      if (Math.abs(px - defaultColumnWidth) > 1e-9) {
+        columnWidths[i] = px;
+      }
     }
   }
 
   const rowHeights: Record<number, number> = {};
   for (let r = 1; r <= ws.rowCount; r++) {
     const h = ws.getRow(r).height;
-    if (typeof h === "number" && Math.abs(h - defaultRowHeight) > 1e-9) {
-      rowHeights[r - 1] = h;
+    if (typeof h === "number") {
+      const px = rowHeightToPx(h);
+      if (Math.abs(px - defaultRowHeight) > 1e-9) {
+        rowHeights[r - 1] = px;
+      }
     }
   }
 
@@ -1015,16 +710,18 @@ export function modelToExcelJS(model: WorkbookModel): ExcelWorkbook {
     }
 
     // Write layout: sheet defaults + non-default column widths / row heights so
-    // the imported sizing isn't collapsed or wrapped on export (Task 11).
+    // the imported sizing isn't collapsed or wrapped on export (Task 11). The
+    // model stores pixels; convert back to ExcelJS chars (for widths) / the
+    // height value (already px, == ht) so ExcelJS writes a faithful file.
     if (sheet.defaultColumnWidth != null) {
-      ws.properties.defaultColWidth = sheet.defaultColumnWidth;
+      ws.properties.defaultColWidth = pxToCharWidth(sheet.defaultColumnWidth);
     }
     if (sheet.defaultRowHeight != null) {
-      ws.properties.defaultRowHeight = sheet.defaultRowHeight;
+      ws.properties.defaultRowHeight = pxToRowHeight(sheet.defaultRowHeight);
     }
     if (sheet.columnWidths) {
       for (const [c, w] of Object.entries(sheet.columnWidths)) {
-        ws.getColumn(Number(c) + 1).width = w;
+        ws.getColumn(Number(c) + 1).width = pxToCharWidth(w);
       }
     }
     if (sheet.rowHeights) {

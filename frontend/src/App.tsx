@@ -7,7 +7,7 @@ import { useWorkbook } from "./workbookStore";
 import type { ValidationReport } from "./lib/fileIo";
 
 export default function App() {
-  const { model, setModel, handleRef, univerApi, setUniverApi } = useWorkbook();
+  const { model, setModel, handleRef, setSelection } = useWorkbook();
   const [report, setReport] = useState<ValidationReport | null>(null);
 
   return (
@@ -15,15 +15,14 @@ export default function App() {
       <main className="app-main">
         <Toolbar
           model={model}
-          univerRef={handleRef}
-          univerApi={univerApi}
+          gridRef={handleRef}
           onImport={setReport}
         />
         <ExcelWorkbook
           ref={handleRef}
           model={model}
           onModelChange={setModel}
-          onReady={setUniverApi}
+          onSelectionChange={setSelection}
         />
       </main>
       <aside className="app-chat">

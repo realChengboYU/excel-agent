@@ -40,10 +40,10 @@ export function buildAgentSnapshot(model: WorkbookModel): AgentSnapshot {
   return {
     sheets: model.sheets.map((sheet) => {
       const rows = sheet.rows;
-      const header = (rows[0] ?? []).map((cell) => String(cell.v ?? ""));
+      const header = (rows[0] ?? []).map((cell) => String(cell?.v ?? ""));
       const sample_rows = rows
         .slice(1, 1 + SAMPLE_ROWS_CAP)
-        .map((row) => row.map((cell) => cell.v ?? null));
+        .map((row) => row.map((cell) => cell?.v ?? null));
       return {
         name: sheet.name,
         header,

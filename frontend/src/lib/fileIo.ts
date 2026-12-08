@@ -12,7 +12,14 @@ import ExcelJS from "exceljs";
 import type { Workbook as ExcelWorkbook } from "exceljs";
 import type { WorkbookModel, SheetModel } from "./workbookModel";
 import { indexToCol } from "./a1";
-import { excelJSToModel, modelToExcelJS, readSheetValues } from "./workbookAdapter";
+import {
+  excelJSToModel,
+  modelToExcelJS,
+  readSheetValues,
+  readSheetPixelDimensions,
+  applyPixelDimensions,
+} from "./workbookAdapter";
+import { applyStylesFromOoxml, materializeThemeColors } from "./ooxmlStyles";
 
 /** Result of comparing an imported workbook against a workbook model. */
 export type ValidationReport = {
@@ -136,6 +143,18 @@ export async function importFile(
   // in the browser it accepts the raw `ArrayBuffer`, so pass it through.
   await wb.xlsx.load(buf as unknown as Buffer);
   const { model, imported } = excelJSToModel(wb);
+  // Overwrite the model's column/row pixel geometry with the exact values the
+  // file stores (`!cols[].wpx` / `!rows[].hpx`, read via SheetJS — the same
+  // approach docentra uses). This keeps positions faithful regardless of the
+  // workbook's default font, while ExcelJS still supplies values + styles.
+  applyPixelDimensions(model, readSheetPixelDimensions(buf));
+  // Replace the per-cell styles with the values read straight from the OOXML
+  // (`xl/styles.xml` + each cell's `<c s="..">`), so fonts/sizes/colors/fills/
+  // borders/alignment are restored 100% (symmetric with `modelToExcelJS`).
+  await applyStylesFromOoxml(model, buf);
+  // Resolve theme/indexed colours to explicit argb (keeping theme references),
+  // so the display layer can paint themed fills / fonts / borders.
+  await materializeThemeColors(model, buf);
   const report = buildValidationReport(wb, model);
   return { model, imported, report };
 }

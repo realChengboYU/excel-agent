@@ -1,15 +1,14 @@
 /**
  * Workbook-level React context.
  *
- * Holds the current `WorkbookModel` and an imperative handle to the
- * `<ExcelWorkbook>` grid so chat / toolbar code can push a model or observe
- * edits. The grid itself is the source of truth for user edits; it reports
- * changes back through `setModel`. External pushes (e.g. an agent applying an
- * action) go through `handleRef.current.applyModel(model)`.
+ * Holds the current `WorkbookModel` plus an undo/redo history, and an
+ * imperative handle to the grid so chat / toolbar code can push a model. The
+ * grid is the source of truth for user edits; it reports changes back through
+ * `setModel`. External pushes (e.g. an agent applying an action, or an import)
+ * go through `handleRef.current.applyModel(model)`.
  */
 
-import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import type { FUniver } from "@univerjs/presets";
+import { createContext, useContext, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import type { WorkbookModel } from "./lib/workbookModel";
 import type { ExcelWorkbookHandle } from "./components/ExcelWorkbook";
 
@@ -27,25 +26,85 @@ const initialModel: WorkbookModel = {
   ],
 };
 
+const HISTORY_LIMIT = 50;
+
+export interface GridSelection {
+  activeRow: number;
+  activeCol: number;
+  startRow: number;
+  startCol: number;
+  endRow: number;
+  endCol: number;
+}
+
+const DEFAULT_SELECTION: GridSelection = { activeRow: 0, activeCol: 0, startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+
 interface WorkbookContextValue {
   model: WorkbookModel;
   setModel: (model: WorkbookModel) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
   handleRef: React.RefObject<ExcelWorkbookHandle | null>;
-  /** Live Univer facade, exposed once the grid mounts (used for undo/redo/find-replace/auto-fit). */
-  univerApi: FUniver | null;
-  setUniverApi: (api: FUniver) => void;
+  selection: GridSelection;
+  setSelection: (sel: GridSelection) => void;
 }
 
 const WorkbookContext = createContext<WorkbookContextValue | null>(null);
 
 export function WorkbookProvider({ children }: { children: ReactNode }) {
-  const [model, setModel] = useState<WorkbookModel>(initialModel);
-  const [univerApi, setUniverApi] = useState<FUniver | null>(null);
+  const [model, setModelState] = useState<WorkbookModel>(initialModel);
+  const [history, setHistory] = useState<WorkbookModel[]>([]);
+  const [future, setFuture] = useState<WorkbookModel[]>([]);
+  const [selection, setSelection] = useState<GridSelection>(DEFAULT_SELECTION);
   const handleRef = useRef<ExcelWorkbookHandle | null>(null);
 
+  const modelRef = useRef(model);
+  modelRef.current = model;
+
+  const setModel = useCallback((next: WorkbookModel) => {
+    setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), modelRef.current]);
+    setFuture([]);
+    modelRef.current = next;
+    setModelState(next);
+  }, []);
+
+  const undo = useCallback(() => {
+    setHistory((h) => {
+      if (h.length === 0) return h;
+      const prev = h[h.length - 1];
+      setFuture((f) => [...f, modelRef.current]);
+      modelRef.current = prev;
+      setModelState(prev);
+      return h.slice(0, -1);
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setFuture((f) => {
+      if (f.length === 0) return f;
+      const next = f[f.length - 1];
+      setHistory((h) => [...h, modelRef.current]);
+      modelRef.current = next;
+      setModelState(next);
+      return f.slice(0, -1);
+    });
+  }, []);
+
   const value = useMemo(
-    () => ({ model, setModel, handleRef, univerApi, setUniverApi }),
-    [model, univerApi]
+    () => ({
+      model,
+      setModel,
+      undo,
+      redo,
+      canUndo: history.length > 0,
+      canRedo: future.length > 0,
+      handleRef,
+      selection,
+      setSelection,
+    }),
+    [model, setModel, undo, redo, history.length, future.length, selection]
   );
 
   return <WorkbookContext.Provider value={value}>{children}</WorkbookContext.Provider>;
