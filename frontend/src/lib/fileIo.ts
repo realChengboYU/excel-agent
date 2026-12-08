@@ -130,14 +130,12 @@ export function exportCsv(model: WorkbookModel, sheetName?: string): string {
 }
 
 /**
- * Browser import: read a `File` as an ArrayBuffer, parse it into an ExcelJS
- * workbook, map it to a model, and build a validation report. Throws on
- * unparseable input.
+ * Parse an xlsx `ArrayBuffer` into a model (+ validation report). Shared by
+ * `importFile` (which reads a `File`) and `loadWorkbook` (which takes a buffer).
  */
-export async function importFile(
-  file: File
+export async function loadWorkbookFromBuffer(
+  buf: ArrayBuffer
 ): Promise<{ model: WorkbookModel; imported: SheetModel[]; report: ValidationReport }> {
-  const buf = await file.arrayBuffer();
   const wb = new ExcelJS.Workbook();
   // ExcelJS `xlsx.load` accepts a Node `Buffer` (an `ArrayBuffer` subclass);
   // in the browser it accepts the raw `ArrayBuffer`, so pass it through.
@@ -160,13 +158,24 @@ export async function importFile(
 }
 
 /**
+ * Browser import: read a `File` as an ArrayBuffer, parse it into an ExcelJS
+ * workbook, map it to a model, and build a validation report. Throws on
+ * unparseable input.
+ */
+export async function importFile(
+  file: File
+): Promise<{ model: WorkbookModel; imported: SheetModel[]; report: ValidationReport }> {
+  const buf = await file.arrayBuffer();
+  return loadWorkbookFromBuffer(buf);
+}
+
+/**
  * Browser export: build an ExcelJS workbook from the model, write it to a
  * buffer, and trigger a download. Async because ExcelJS's `writeBuffer` is
  * async.
  */
 export async function exportXlsx(model: WorkbookModel): Promise<void> {
-  const wb = modelToExcelJS(model);
-  const buf = await wb.xlsx.writeBuffer();
+  const buf = await buildXlsxBuffer(model);
   const blob = new Blob([buf], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
@@ -179,5 +188,31 @@ export async function exportXlsx(model: WorkbookModel): Promise<void> {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+/** Serialize a model to an xlsx buffer (no download), for tests / reuse. */
+export async function buildXlsxBuffer(model: WorkbookModel): Promise<ArrayBuffer> {
+  const wb = modelToExcelJS(model);
+  const buf = await wb.xlsx.writeBuffer();
+  return buf as ArrayBuffer;
+}
+
+/** Browser save: write `model` to a downloadable `filename` and resolve. */
+export async function saveWorkbook(model: WorkbookModel, filename = "workbook.xlsx"): Promise<void> {
+  const buf = await buildXlsxBuffer(model);
+  const blob = new Blob([buf], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/** Browser load: read a model from an xlsx `ArrayBuffer`. */
+export const loadWorkbook = loadWorkbookFromBuffer;
 
 export { excelJSToModel, modelToExcelJS } from "./workbookAdapter";

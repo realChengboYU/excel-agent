@@ -1,4 +1,4 @@
-import { excelJSToModel, modelToExcelJS, buildValidationReport, exportCsv } from "./fileIo";
+import { excelJSToModel, modelToExcelJS, buildValidationReport, exportCsv, buildXlsxBuffer, loadWorkbook } from "./fileIo";
 import ExcelJS from "exceljs";
 
 function sampleWorkbook(): ExcelJS.Workbook {
@@ -35,6 +35,14 @@ describe("fileIo", () => {
     const csv = exportCsv(model, "Data");
     expect(csv.split("\n")[0]).toBe("Name,Age");
     expect(csv.split("\n")[1]).toBe("Ada,36");
+  });
+  it("buildXlsxBuffer round-trips through loadWorkbook", async () => {
+    const { model } = excelJSToModel(sampleWorkbook());
+    const buf = await buildXlsxBuffer(model);
+    const r = await loadWorkbook(buf);
+    expect(r.model.sheets[0].name).toBe("Data");
+    expect(r.model.sheets[0].rows[0][0].v).toBe("Name");
+    expect(r.model.sheets[0].rows[1][1].v).toBe(36);
   });
   it("buildValidationReport reports a row-count mismatch", () => {
     const { model } = excelJSToModel(sampleWorkbook());

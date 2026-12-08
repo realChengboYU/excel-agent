@@ -10,6 +10,7 @@
 
 import { createContext, useContext, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import type { WorkbookModel } from "./lib/workbookModel";
+import { saveWorkbook as saveWorkbookFile } from "./lib/fileIo";
 import type { ExcelWorkbookHandle } from "./components/ExcelWorkbook";
 
 const initialModel: WorkbookModel = {
@@ -46,6 +47,9 @@ interface WorkbookContextValue {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  dirty: boolean;
+  markSaved: () => void;
+  save: () => Promise<void>;
   handleRef: React.RefObject<ExcelWorkbookHandle | null>;
   selection: GridSelection;
   setSelection: (sel: GridSelection) => void;
@@ -57,6 +61,7 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const [model, setModelState] = useState<WorkbookModel>(initialModel);
   const [history, setHistory] = useState<WorkbookModel[]>([]);
   const [future, setFuture] = useState<WorkbookModel[]>([]);
+  const [dirty, setDirty] = useState(false);
   const [selection, setSelection] = useState<GridSelection>(DEFAULT_SELECTION);
   const handleRef = useRef<ExcelWorkbookHandle | null>(null);
 
@@ -66,8 +71,16 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
   const setModel = useCallback((next: WorkbookModel) => {
     setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), modelRef.current]);
     setFuture([]);
+    setDirty(true);
     modelRef.current = next;
     setModelState(next);
+  }, []);
+
+  const markSaved = useCallback(() => setDirty(false), []);
+
+  const save = useCallback(async () => {
+    await saveWorkbookFile(modelRef.current);
+    setDirty(false);
   }, []);
 
   const undo = useCallback(() => {
@@ -100,11 +113,14 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       redo,
       canUndo: history.length > 0,
       canRedo: future.length > 0,
+      dirty,
+      markSaved,
+      save,
       handleRef,
       selection,
       setSelection,
     }),
-    [model, setModel, undo, redo, history.length, future.length, selection]
+    [model, setModel, undo, redo, history.length, future.length, dirty, markSaved, save, selection]
   );
 
   return <WorkbookContext.Provider value={value}>{children}</WorkbookContext.Provider>;
