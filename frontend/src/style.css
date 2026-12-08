@@ -24,6 +24,9 @@
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
     "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC",
     "Microsoft YaHei", sans-serif;
+  --aui-bubble: #f2f3f5;
+  --aui-thought-bg: #f5f6f7;
+  --aui-avg: linear-gradient(135deg, #6d6ef3, #a95df2);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -42,6 +45,9 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 4px 24px rgba(0, 0, 0, 0.4);
     --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.5);
+    --aui-bubble: #2c2c2e;
+    --aui-thought-bg: #242426;
+    --aui-avg: linear-gradient(135deg, #7c7ff0, #b06ef5);
   }
 }
 
@@ -372,9 +378,7 @@ body {
   justify-content: space-between;
   padding: 14px 18px;
   border-bottom: 1px solid var(--border);
-  background: var(--surface-2);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--surface);
 }
 
 .aui-header-title {
@@ -474,17 +478,17 @@ body {
 
 .aui-message-user {
   align-self: flex-end;
-  max-width: 82%;
-  background: var(--accent);
-  color: #fff;
-  border-radius: 20px;
+  max-width: 76%;
+  background: var(--aui-bubble);
+  color: var(--text);
+  border-radius: 18px;
   border-bottom-right-radius: 6px;
   padding: 10px 15px;
   box-shadow: var(--shadow-sm);
 }
 
 .aui-message-user .aui-md {
-  color: #fff;
+  color: var(--text);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -499,15 +503,15 @@ body {
 }
 
 .aui-avatar {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--aui-avg);
   color: #fff;
-  font-size: 15px;
+  font-size: 14px;
   box-shadow: var(--shadow-sm);
   margin-top: 2px;
 }
@@ -570,7 +574,7 @@ body {
 .aui-thought {
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--surface-2);
+  background: var(--aui-thought-bg);
   overflow: hidden;
 }
 
@@ -645,7 +649,7 @@ body {
 .aui-tool-icon {
   width: 26px;
   height: 26px;
-  border-radius: 8px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
   background: var(--accent-soft);
@@ -755,9 +759,7 @@ body {
   gap: 8px;
   padding: 12px 14px;
   border-top: 1px solid var(--border);
-  background: var(--surface-2);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--surface);
 }
 
 .aui-input {
@@ -790,18 +792,18 @@ body {
   height: 38px;
   border-radius: 50%;
   border: none;
-  background: var(--accent);
+  background: var(--aui-avg);
   color: #fff;
   font-size: 15px;
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: transform 0.18s, background 0.18s;
+  transition: transform 0.18s, filter 0.18s;
   box-shadow: var(--shadow-sm);
 }
 
 .aui-send:hover {
-  background: var(--accent-2);
+  filter: brightness(1.08);
   transform: scale(1.05);
 }
 .aui-send:active { transform: scale(0.92); }
