@@ -125,6 +125,25 @@ def test_delete_sheet_valid():
     assert _call(tools.delete_sheet, 0).startswith("OK:")
 
 
+def test_create_chart_valid():
+    assert _call(tools.create_chart, 0, "bar", "A", "B").startswith("OK:")
+
+
+def test_create_chart_invalid_type():
+    with pytest.raises(ValueError):
+        _call(tools.create_chart, 0, "scatter", "A", "B")
+
+
+def test_create_chart_invalid_x_col():
+    with pytest.raises(ValueError):
+        _call(tools.create_chart, 0, "bar", "11", "B")
+
+
+def test_create_chart_invalid_y_col():
+    with pytest.raises(ValueError):
+        _call(tools.create_chart, 0, "line", "A", "12")
+
+
 def test_tools_list_includes_new():
     names = {t.name for t in tools.tools}
     for name in [

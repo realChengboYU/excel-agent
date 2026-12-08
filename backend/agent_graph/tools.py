@@ -428,9 +428,35 @@ def summarize_sheet(
     return "OK: sheet summary:\n" + "\n".join(lines)
 
 
+@tool
+def create_chart(sheet: str | int, chart_type: str, x_col: str, y_col: str) -> str:
+    """Create a chart from two columns of a sheet.
+
+    Declarative: validates the arguments and returns a confirmation. It does
+    NOT mutate any persistent workbook — the frontend renders the chart from
+    the injected snapshot.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        chart_type: 'bar', 'line' or 'pie'.
+        x_col: The column letter for the x-axis labels (e.g. 'A').
+        y_col: The column letter for the y-axis values (e.g. 'B').
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    if chart_type not in ("bar", "line", "pie"):
+        raise ValueError(f"invalid chart type: {chart_type!r}")
+    if not _is_column(x_col):
+        raise ValueError(f"invalid x column reference: {x_col!r}")
+    if not _is_column(y_col):
+        raise ValueError(f"invalid y column reference: {y_col!r}")
+    return f"OK: create {chart_type} chart with x={x_col} y={y_col}"
+
+
 tools = [
     edit_cell, add_row, delete_row, sort_range, filter,
     set_range, clear_cells, add_column, delete_column, format_cells,
-    set_formula, get_sheet_data, summarize_sheet, create_sheet,
-    activate_sheet, rename_sheet, duplicate_sheet, delete_sheet,
+    set_formula, get_sheet_data, summarize_sheet, create_chart,
+    create_sheet, activate_sheet, rename_sheet, duplicate_sheet,
+    delete_sheet,
 ]
