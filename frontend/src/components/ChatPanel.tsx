@@ -195,7 +195,10 @@ function Message() {
       </MessagePrimitive.If>
       <MessagePrimitive.If assistant>
         <div className="aui-message-assistant">
-          <MessageBody />
+          <div className="aui-avatar">◔</div>
+          <div className="aui-message-assistant-body">
+            <MessageBody />
+          </div>
         </div>
       </MessagePrimitive.If>
     </MessagePrimitive.Root>
