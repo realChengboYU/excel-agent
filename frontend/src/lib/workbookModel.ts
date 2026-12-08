@@ -124,6 +124,8 @@ export type SheetModel = {
   defaultColumnWidth?: number;
   /** Sheet default row height (ExcelJS `defaultRowHeight`; fallback 15). */
   defaultRowHeight?: number;
+  /** Frozen panes: number of leading rows/columns pinned while scrolling. */
+  freeze?: { rows: number; cols: number };
 };
 
 /** A workbook made of sheets, with the active sheet index. */

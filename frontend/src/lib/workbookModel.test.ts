@@ -54,6 +54,17 @@ describe("applyAgentActions", () => {
     const r = apply(m, [{ type: "edit_cell", sheet: 0, cell: "B2", value: 36 }]);
     expect(r.changedCells).toEqual([]);
   });
+  it("sheet freeze is preserved through applyAgentActions", () => {
+    const m = model();
+    m.sheets[0].freeze = { rows: 1, cols: 0 };
+    apply(m, [{ type: "edit_cell", sheet: 0, cell: "A1", value: "x" }]);
+    expect(m.sheets[0].freeze).toEqual({ rows: 1, cols: 0 });
+  });
+  it("a new sheet defaults to no freeze", () => {
+    const m = model();
+    apply(m, [{ type: "create_sheet", name: "New" }]);
+    expect(m.sheets[1].freeze).toBeUndefined();
+  });
   it("add_row inserts a row after Excel row `at` (1-based)", () => {
     const m = model();
     const r = apply(m, [{ type: "add_row", sheet: 0, at: 2, values: ["Grace", 40] }]);
