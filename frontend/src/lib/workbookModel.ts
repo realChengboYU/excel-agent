@@ -135,6 +135,12 @@ export type WorkbookModel = {
   activeSheet: number;
 };
 
+/** Normalize a sheet's freeze panes to a concrete `{rows, cols}` (default 0/0). */
+export function getFreeze(sheet: SheetModel | undefined): { rows: number; cols: number } {
+  const f = sheet?.freeze;
+  return { rows: f?.rows ?? 0, cols: f?.cols ?? 0 };
+}
+
 /** A discrete, pure instruction an agent can apply to a workbook. */
 export type AgentAction =
   | { type: "edit_cell"; sheet: number | string; cell: string; value: unknown }

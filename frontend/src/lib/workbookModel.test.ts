@@ -1,4 +1,4 @@
-import { applyAgentActions, applyAgentActions as apply } from "./workbookModel";
+import { applyAgentActions, applyAgentActions as apply, getFreeze } from "./workbookModel";
 import type { WorkbookModel } from "./workbookModel";
 
 const model = (): WorkbookModel => ({
@@ -70,6 +70,13 @@ describe("applyAgentActions", () => {
     const m = model();
     apply(m, [{ type: "create_sheet", name: "New" }]);
     expect(m.sheets[1].freeze).toBeUndefined();
+  });
+  it("getFreeze defaults to {rows:0, cols:0} and reads a set value", () => {
+    expect(getFreeze(undefined)).toEqual({ rows: 0, cols: 0 });
+    const m = model();
+    expect(getFreeze(m.sheets[0])).toEqual({ rows: 0, cols: 0 });
+    m.sheets[0].freeze = { rows: 2, cols: 1 };
+    expect(getFreeze(m.sheets[0])).toEqual({ rows: 2, cols: 1 });
   });
   it("add_row inserts a row after Excel row `at` (1-based)", () => {
     const m = model();
@@ -290,11 +297,12 @@ describe("applyAgentActions", () => {
   });
   it("never throws and skips malformed actions", () => {
     const m = model();
+    type A = Parameters<typeof apply>[1][number];
     const r = apply(m, [
-      { type: "edit_cell" } as unknown as Parameters<typeof apply>[1][number],
-      { type: "edit_cell", sheet: "Sheet1" } as unknown as Parameters<typeof apply>[1][number],
-      { type: "set_range", start: "X9", data: [[1]] },
-      { type: "filter", range: "A1:B2", value: 5 },
+      { type: "edit_cell" } as unknown as A,
+      { type: "edit_cell", sheet: "Sheet1" } as unknown as A,
+      { type: "set_range", start: "X9", data: [[1]] } as unknown as A,
+      { type: "filter", range: "A1:B2", value: 5 } as unknown as A,
     ]);
     expect(r.applied).toBeGreaterThanOrEqual(0);
     expect(r.skipped).toBeGreaterThan(0);
