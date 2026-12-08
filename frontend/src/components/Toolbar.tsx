@@ -60,7 +60,7 @@ const Divider = () => <span className="tb-divider" />;
 const ACCEPT = ".xlsx,.xlsm,.xlsb,.xls,.csv";
 
 export default function Toolbar({ model, gridRef, onImport }: ToolbarProps) {
-  const { undo, redo, canUndo, canRedo, dirty, save, selection, setModel } = useWorkbook();
+  const { undo, redo, canUndo, canRedo, dirty, save, workbooks, activeWorkbook, switchWorkbook, newWorkbook, selection, setModel } = useWorkbook();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +158,19 @@ export default function Toolbar({ model, gridRef, onImport }: ToolbarProps) {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
       </button>
       <span className={dirty ? "tb-dirty on" : "tb-dirty"}>{dirty ? "未保存" : "已保存"}</span>
+      <Divider />
+      <select
+        value={activeWorkbook}
+        onChange={(e) => switchWorkbook(Number(e.target.value))}
+        className="ui-select"
+        style={{ width: 110 }}
+        title="切换工作簿"
+      >
+        {workbooks.map((_, i) => (
+          <option key={i} value={i}>工作簿 {i + 1}</option>
+        ))}
+      </select>
+      <button type="button" className={btnCls()} onClick={() => newWorkbook()} title="新建工作簿">＋</button>
       <Divider />
 
       {/* Font size */}

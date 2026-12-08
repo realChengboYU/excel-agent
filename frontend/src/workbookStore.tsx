@@ -10,6 +10,8 @@
 
 import { createContext, useContext, useMemo, useRef, useState, useCallback, type ReactNode } from "react";
 import type { WorkbookModel } from "./lib/workbookModel";
+import type { WorkbookCollection } from "./lib/workbooks";
+import { newCollection, switchWorkbook as switchWorkbookIn, addWorkbook as addWorkbookIn } from "./lib/workbooks";
 import { saveWorkbook as saveWorkbookFile } from "./lib/fileIo";
 import type { ExcelWorkbookHandle } from "./components/ExcelWorkbook";
 
@@ -50,6 +52,11 @@ interface WorkbookContextValue {
   dirty: boolean;
   markSaved: () => void;
   save: () => Promise<void>;
+  workbooks: WorkbookModel[];
+  activeWorkbook: number;
+  switchWorkbook: (index: number) => void;
+  addWorkbook: (wb: WorkbookModel) => void;
+  newWorkbook: () => void;
   handleRef: React.RefObject<ExcelWorkbookHandle | null>;
   selection: GridSelection;
   setSelection: (sel: GridSelection) => void;
@@ -58,28 +65,32 @@ interface WorkbookContextValue {
 const WorkbookContext = createContext<WorkbookContextValue | null>(null);
 
 export function WorkbookProvider({ children }: { children: ReactNode }) {
-  const [model, setModelState] = useState<WorkbookModel>(initialModel);
-  const [history, setHistory] = useState<WorkbookModel[]>([]);
-  const [future, setFuture] = useState<WorkbookModel[]>([]);
+  const [collection, setCollectionState] = useState<WorkbookCollection>(() => newCollection(initialModel));
+  const [history, setHistory] = useState<WorkbookCollection[]>([]);
+  const [future, setFuture] = useState<WorkbookCollection[]>([]);
   const [dirty, setDirty] = useState(false);
   const [selection, setSelection] = useState<GridSelection>(DEFAULT_SELECTION);
   const handleRef = useRef<ExcelWorkbookHandle | null>(null);
 
-  const modelRef = useRef(model);
-  modelRef.current = model;
+  const collectionRef = useRef(collection);
+  collectionRef.current = collection;
+
+  const model = collection.workbooks[collection.active];
 
   const setModel = useCallback((next: WorkbookModel) => {
-    setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), modelRef.current]);
+    const prev = collectionRef.current;
+    setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), prev]);
     setFuture([]);
     setDirty(true);
-    modelRef.current = next;
-    setModelState(next);
+    const nextColl = { ...prev, workbooks: prev.workbooks.map((w, i) => (i === prev.active ? next : w)) };
+    collectionRef.current = nextColl;
+    setCollectionState(nextColl);
   }, []);
 
   const markSaved = useCallback(() => setDirty(false), []);
 
   const save = useCallback(async () => {
-    await saveWorkbookFile(modelRef.current);
+    await saveWorkbookFile(collectionRef.current.workbooks[collectionRef.current.active]);
     setDirty(false);
   }, []);
 
@@ -87,9 +98,9 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     setHistory((h) => {
       if (h.length === 0) return h;
       const prev = h[h.length - 1];
-      setFuture((f) => [...f, modelRef.current]);
-      modelRef.current = prev;
-      setModelState(prev);
+      setFuture((f) => [...f, collectionRef.current]);
+      collectionRef.current = prev;
+      setCollectionState(prev);
       return h.slice(0, -1);
     });
   }, []);
@@ -98,11 +109,37 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
     setFuture((f) => {
       if (f.length === 0) return f;
       const next = f[f.length - 1];
-      setHistory((h) => [...h, modelRef.current]);
-      modelRef.current = next;
-      setModelState(next);
+      setHistory((h) => [...h, collectionRef.current]);
+      collectionRef.current = next;
+      setCollectionState(next);
       return f.slice(0, -1);
     });
+  }, []);
+
+  const switchWorkbook = useCallback((index: number) => {
+    const nc = switchWorkbookIn(collectionRef.current, index);
+    if (nc === collectionRef.current) return;
+    collectionRef.current = nc;
+    setCollectionState(nc);
+    setSelection(DEFAULT_SELECTION);
+  }, []);
+
+  const addWorkbook = useCallback((wb: WorkbookModel) => {
+    const nc = addWorkbookIn(collectionRef.current, wb);
+    collectionRef.current = nc;
+    setCollectionState(nc);
+  }, []);
+
+  const newWorkbook = useCallback(() => {
+    const prev = collectionRef.current;
+    const wb: WorkbookModel = { activeSheet: 0, sheets: [{ name: "Sheet1", rows: [[]] }] };
+    const nc = { ...prev, workbooks: [...prev.workbooks, wb], active: prev.workbooks.length };
+    setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), prev]);
+    setFuture([]);
+    setDirty(true);
+    collectionRef.current = nc;
+    setCollectionState(nc);
+    setSelection(DEFAULT_SELECTION);
   }, []);
 
   const value = useMemo(
@@ -116,11 +153,16 @@ export function WorkbookProvider({ children }: { children: ReactNode }) {
       dirty,
       markSaved,
       save,
+      workbooks: collection.workbooks,
+      activeWorkbook: collection.active,
+      switchWorkbook,
+      addWorkbook,
+      newWorkbook,
       handleRef,
       selection,
       setSelection,
     }),
-    [model, setModel, undo, redo, history.length, future.length, dirty, markSaved, save, selection]
+    [model, setModel, undo, redo, history.length, future.length, dirty, markSaved, save, collection, switchWorkbook, addWorkbook, newWorkbook, selection]
   );
 
   return <WorkbookContext.Provider value={value}>{children}</WorkbookContext.Provider>;
