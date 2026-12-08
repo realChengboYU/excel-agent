@@ -288,4 +288,16 @@ describe("applyAgentActions", () => {
     expect(m.sheets[0].merges).toEqual(["A1:C1"]);
     expect(m.sheets[0].columnWidths).toEqual({ 0: 10, 2: 20 });
   });
+  it("never throws and skips malformed actions", () => {
+    const m = model();
+    const r = apply(m, [
+      { type: "edit_cell" } as unknown as Parameters<typeof apply>[1][number],
+      { type: "edit_cell", sheet: "Sheet1" } as unknown as Parameters<typeof apply>[1][number],
+      { type: "set_range", start: "X9", data: [[1]] },
+      { type: "filter", range: "A1:B2", value: 5 },
+    ]);
+    expect(r.applied).toBeGreaterThanOrEqual(0);
+    expect(r.skipped).toBeGreaterThan(0);
+    expect(m.sheets[0].rows[0][0].v).toBe("Name");
+  });
 });
