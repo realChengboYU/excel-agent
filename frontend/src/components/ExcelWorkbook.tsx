@@ -10,6 +10,7 @@
 import { forwardRef, useImperativeHandle, useState, useCallback, useEffect } from "react";
 import type { WorkbookModel } from "../lib/workbookModel";
 import SpreadsheetGrid from "./SpreadsheetGrid";
+import ContextMenu from "./ContextMenu";
 
 export interface ExcelWorkbookHandle {
   /** Replace the workbook content with a new model (used to push agent actions). */
@@ -27,6 +28,9 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
     // Active cell tracked for the formula bar name box.
     const [activeCell, setActiveCell] = useState<{ row: number; col: number }>({ row: 0, col: 0 });
     const [formula, setFormula] = useState<string>("");
+    const [tabMenu, setTabMenu] = useState<{ x: number; y: number; index: number } | null>(null);
+    const [renaming, setRenaming] = useState<number | null>(null);
+    const [renameValue, setRenameValue] = useState<string>("");
 
     const updateModel = useCallback(
       (next: WorkbookModel) => onModelChange?.(next),
@@ -116,6 +120,38 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
       setFormula("");
     }, [model, updateModel]);
 
+    const startRename = useCallback((index: number) => {
+      setRenaming(index);
+      setRenameValue(model.sheets[index]?.name ?? "");
+    }, [model]);
+
+    const commitRename = useCallback(
+      (index: number) => {
+        const name = renameValue.trim();
+        setRenaming(null);
+        if (!name || name === model.sheets[index]?.name) return;
+        updateModel({ ...model, sheets: model.sheets.map((s, i) => (i === index ? { ...s, name } : s)) });
+        setActiveCell({ row: 0, col: 0 });
+        setFormula("");
+      },
+      [renameValue, model, updateModel]
+    );
+
+    const deleteSheet = useCallback(
+      (index: number) => {
+        if (model.sheets.length <= 1) return;
+        let nextActive = model.activeSheet;
+        const sheets = model.sheets.filter((_, i) => i !== index);
+        if (index < model.activeSheet) nextActive = model.activeSheet - 1;
+        else if (index === model.activeSheet) nextActive = Math.min(index, sheets.length - 1);
+        updateModel({ ...model, activeSheet: nextActive, sheets });
+        setActiveCell({ row: 0, col: 0 });
+        setFormula("");
+        setTabMenu(null);
+      },
+      [model, updateModel]
+    );
+
     return (
       <div className="excel-workbook" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
         {/* Formula bar */}
@@ -152,9 +188,10 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
             style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, marginRight: 4, border: "none", background: "transparent", color: "#0071e3", fontSize: 18, lineHeight: 1, cursor: "pointer", borderRadius: 6, flexShrink: 0 }}
           >+</button>
           {model.sheets.map((s, i) => (
-            <button
+            <div
               key={s.name + i}
               onClick={() => switchSheet(i)}
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setTabMenu({ x: e.clientX, y: e.clientY, index: i }); }}
               style={{
                 padding: "5px 14px",
                 fontSize: 12,
@@ -164,12 +201,42 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
                 borderBottom: i === model.activeSheet ? "2px solid #0071e3" : "2px solid transparent",
                 cursor: "pointer",
                 whiteSpace: "nowrap",
+                userSelect: "none",
+                position: "relative",
               }}
+              title={renaming === i ? undefined : `${s.name}（右键重命名/删除）`}
             >
-              {s.name}
-            </button>
+              {renaming === i ? (
+                <input
+                  autoFocus
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  onBlur={() => commitRename(i)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); commitRename(i); }
+                    else if (e.key === "Escape") { setRenaming(null); }
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ width: 80, fontSize: 12, padding: "1px 4px", border: "1px solid #0071e3", borderRadius: 3, outline: "none", background: "#fff", color: "#1d1d1f" }}
+                />
+              ) : (
+                s.name
+              )}
+            </div>
           ))}
         </div>
+
+        {tabMenu && (
+          <ContextMenu
+            x={tabMenu.x}
+            y={tabMenu.y}
+            onClose={() => setTabMenu(null)}
+            items={[
+              { label: "重命名", onClick: () => startRename(tabMenu.index) },
+              { label: "删除", onClick: () => deleteSheet(tabMenu.index), disabled: model.sheets.length <= 1 },
+            ]}
+          />
+        )}
       </div>
     );
   }
