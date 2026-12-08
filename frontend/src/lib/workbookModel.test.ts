@@ -137,4 +137,67 @@ describe("applyAgentActions", () => {
     const m = model();
     expect(apply(m, [{ type: "set_formula", sheet: 0, cell: "1A", formula: "x" }]).skipped).toBe(1);
   });
+
+  it("create_sheet appends a new sheet and does not switch active", () => {
+    const m = model();
+    const r = apply(m, [{ type: "create_sheet", name: "New" }]);
+    expect(r.applied).toBe(1);
+    expect(m.sheets).toHaveLength(2);
+    expect(m.sheets[1].name).toBe("New");
+    expect(m.activeSheet).toBe(0);
+  });
+  it("create_sheet with a blank name is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "create_sheet", name: "   " }]).skipped).toBe(1);
+  });
+  it("activate_sheet switches the active sheet", () => {
+    const m = model();
+    apply(m, [{ type: "create_sheet", name: "New" }]);
+    expect(apply(m, [{ type: "activate_sheet", sheet: "New" }]).applied).toBe(1);
+    expect(m.activeSheet).toBe(1);
+  });
+  it("activate_sheet with an unknown sheet is skipped", () => {
+    const m = model();
+    expect(apply(m, [{ type: "activate_sheet", sheet: "Nope" }]).skipped).toBe(1);
+  });
+  it("rename_sheet renames a sheet", () => {
+    const m = model();
+    expect(apply(m, [{ type: "rename_sheet", sheet: 0, name: "Renamed" }]).applied).toBe(1);
+    expect(m.sheets[0].name).toBe("Renamed");
+  });
+  it("rename_sheet refuses a name that already exists", () => {
+    const m = model();
+    apply(m, [{ type: "create_sheet", name: "New" }]);
+    expect(apply(m, [{ type: "rename_sheet", sheet: 0, name: "New" }]).skipped).toBe(1);
+    expect(m.sheets[0].name).toBe("Sheet1");
+  });
+  it("duplicate_sheet duplicates a sheet with an optional new name", () => {
+    const m = model();
+    const r = apply(m, [{ type: "duplicate_sheet", sheet: 0, newName: "Copy" }]);
+    expect(r.applied).toBe(1);
+    expect(m.sheets).toHaveLength(2);
+    expect(m.sheets[1].name).toBe("Copy");
+    expect(m.sheets[1].rows).toEqual(m.sheets[0].rows);
+  });
+  it("delete_sheet removes a sheet", () => {
+    const m = model();
+    apply(m, [{ type: "create_sheet", name: "New" }]);
+    expect(m.sheets).toHaveLength(2);
+    expect(apply(m, [{ type: "delete_sheet", sheet: "New" }]).applied).toBe(1);
+    expect(m.sheets).toHaveLength(1);
+    expect(m.sheets[0].name).toBe("Sheet1");
+  });
+  it("delete_sheet refuses to delete the last sheet", () => {
+    const m = model();
+    expect(apply(m, [{ type: "delete_sheet", sheet: 0 }]).skipped).toBe(1);
+  });
+  it("delete_sheet fixes activeSheet when the active sheet is removed", () => {
+    const m = model();
+    apply(m, [{ type: "create_sheet", name: "New" }]);
+    apply(m, [{ type: "activate_sheet", sheet: "New" }]);
+    expect(m.activeSheet).toBe(1);
+    apply(m, [{ type: "delete_sheet", sheet: "New" }]);
+    expect(m.sheets).toHaveLength(1);
+    expect(m.activeSheet).toBe(0);
+  });
 });

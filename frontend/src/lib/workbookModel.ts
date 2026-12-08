@@ -15,7 +15,7 @@
  */
 
 import { parseA1, parseRange, parseColumn } from "./a1";
-import { setCellFormat } from "./format";
+import { setCellFormat, duplicateSheet } from "./format";
 
 /**
  * A color reference. Carries the full set of ways an xlsx can specify a color
@@ -391,6 +391,68 @@ export function applyAgentActions(
         const rowArr = sheet.rows[r];
         while (rowArr.length <= c) rowArr.push({ v: "" });
         rowArr[c].f = action.formula;
+        applied++;
+        break;
+      }
+      case "activate_sheet": {
+        const idx = work.sheets.indexOf(sheet);
+        if (idx < 0) {
+          skipped++;
+          break;
+        }
+        work.activeSheet = idx;
+        applied++;
+        break;
+      }
+      case "rename_sheet": {
+        const newName = action.name.trim();
+        if (!newName) {
+          skipped++;
+          break;
+        }
+        const idx = work.sheets.indexOf(sheet);
+        if (idx < 0) {
+          skipped++;
+          break;
+        }
+        if (work.sheets.some((s, i) => i !== idx && s.name === newName)) {
+          skipped++;
+          break;
+        }
+        work.sheets[idx].name = newName;
+        applied++;
+        break;
+      }
+      case "duplicate_sheet": {
+        const idx = work.sheets.indexOf(sheet);
+        if (idx < 0) {
+          skipped++;
+          break;
+        }
+        work = duplicateSheet(work, idx);
+        if (action.newName && action.newName.trim()) {
+          work.sheets[work.sheets.length - 1].name = action.newName.trim();
+        }
+        applied++;
+        break;
+      }
+      case "delete_sheet": {
+        const idx = work.sheets.indexOf(sheet);
+        if (idx < 0) {
+          skipped++;
+          break;
+        }
+        if (work.sheets.length <= 1) {
+          skipped++;
+          break;
+        }
+        const wasActive = work.activeSheet === idx;
+        work.sheets.splice(idx, 1);
+        if (wasActive) {
+          work.activeSheet = Math.min(idx, work.sheets.length - 1);
+        } else if (work.activeSheet > idx) {
+          work.activeSheet -= 1;
+        }
         applied++;
         break;
       }
