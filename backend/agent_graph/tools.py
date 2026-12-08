@@ -251,7 +251,7 @@ def get_sheet_data(
     start_row: int = 0,
     max_rows: int = 50,
     max_cols: int = 26,
-    config: RunnableConfig | None = None,
+    config: RunnableConfig = None,
 ) -> str:
     """Read a block of cell data from the workbook snapshot.
 
