@@ -141,4 +141,25 @@ describe("buildAgentSnapshot", () => {
     expect(snap.sheets[0].sample_rows).toEqual([]);
     expect(snap.sheets[0].total_rows).toBe(1);
   });
+
+  it("includes active_sheet and a rows 2D array for data reads", () => {
+    const model: WorkbookModel = {
+      activeSheet: 1,
+      sheets: [
+        { name: "S0", rows: [[{ v: "A" }, { v: "B" }], [{ v: 1 }, { v: 2 }]] },
+        { name: "S1", rows: [[{ v: "X" }]] },
+      ],
+    };
+    const snap = buildAgentSnapshot(model);
+    expect(snap.active_sheet).toBe(1);
+    expect(snap.sheets[0].rows).toEqual([["A", "B"], [1, 2]]);
+  });
+
+  it("caps snapshot rows at 200", () => {
+    const rows = [];
+    for (let i = 0; i < 250; i++) rows.push([{ v: i }]);
+    const model: WorkbookModel = { activeSheet: 0, sheets: [{ name: "S", rows }] };
+    const snap = buildAgentSnapshot(model);
+    expect(snap.sheets[0].rows).toHaveLength(200);
+  });
 });

@@ -14,6 +14,10 @@ import type { AgentAction, WorkbookModel } from "./workbookModel";
 
 /** Cap the number of sample rows sent per sheet in the snapshot. */
 const SAMPLE_ROWS_CAP = 5;
+/** Cap the body rows sent per sheet so `get_sheet_data` can read real data without bloating runConfig. */
+const SNAPSHOT_ROWS_CAP = 200;
+/** Cap the columns emitted per row in the snapshot body. */
+const SNAPSHOT_COLS_CAP = 50;
 
 /** A single sheet's snapshot sent to the agent (nested under `config.configurable.table`). */
 export interface AgentSheetSnapshot {
@@ -21,11 +25,14 @@ export interface AgentSheetSnapshot {
   header: string[];
   sample_rows: unknown[][];
   total_rows: number;
+  /** Body rows (cell values) capped at `SNAPSHOT_ROWS_CAP` x `SNAPSHOT_COLS_CAP`, for read tools. */
+  rows: unknown[][];
 }
 
 /** The whole workbook snapshot shape the `setRunConfig` `custom.table` payload nests under. */
 export interface AgentSnapshot {
   sheets: AgentSheetSnapshot[];
+  active_sheet: number;
 }
 
 /**
@@ -38,17 +45,22 @@ export interface AgentSnapshot {
  */
 export function buildAgentSnapshot(model: WorkbookModel): AgentSnapshot {
   return {
+    active_sheet: model.activeSheet,
     sheets: model.sheets.map((sheet) => {
       const rows = sheet.rows;
       const header = (rows[0] ?? []).map((cell) => String(cell?.v ?? ""));
       const sample_rows = rows
         .slice(1, 1 + SAMPLE_ROWS_CAP)
         .map((row) => row.map((cell) => cell?.v ?? null));
+      const body = rows
+        .slice(0, SNAPSHOT_ROWS_CAP)
+        .map((row) => row.slice(0, SNAPSHOT_COLS_CAP).map((cell) => cell?.v ?? null));
       return {
         name: sheet.name,
         header,
         sample_rows,
         total_rows: rows.length,
+        rows: body,
       };
     }),
   };
