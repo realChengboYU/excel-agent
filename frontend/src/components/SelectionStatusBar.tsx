@@ -41,12 +41,12 @@ export default function SelectionStatusBar({ activeRef, stats, state, sheetName 
     }
   }
   return (
-    <div className="selection-statusbar" style={{ display: "flex", alignItems: "center", gap: 12, padding: "3px 10px", borderTop: "1px solid rgba(0,0,0,0.08)", background: "#fbfbfd", fontSize: 12, color: "#6e6e73", userSelect: "none" }}>
+    <div className="selection-statusbar">
       <span>{state}</span>
-      {sheetName ? <span style={{ whiteSpace: "nowrap" }}>工作表: {sheetName}</span> : null}
-      <span style={{ whiteSpace: "nowrap" }}>活动单元格: <span style={{ fontWeight: 600, color: "#1d1d1f" }}>{activeRef}</span></span>
+      {sheetName ? <span>工作表: {sheetName}</span> : null}
+      <span>活动单元格: <span className="sb-strong">{activeRef}</span></span>
       {chips.map((c, i) => (
-        <span key={i} style={{ whiteSpace: "nowrap" }}>{c}</span>
+        <span key={i}>{c}</span>
       ))}
     </div>
   );

@@ -34,8 +34,8 @@ const HEADER_H = 25;
 const BUFFER = 3;
 const TOTAL_COLS = 200;
 const TOTAL_ROWS = 5000;
-const GRID_LINE = "#e2e8f0";
-const FILL_COLOR = "#3b82f6";
+const GRID_LINE = "var(--border)";
+const FILL_COLOR = "var(--accent)";
 
 interface Props {
   model: WorkbookModel;
@@ -655,7 +655,7 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
   const isFullRow = (r: number) => selRange.startRow === r && selRange.endRow === r && selRange.startCol === 0 && selRange.endCol === TOTAL_COLS - 1;
 
   return (
-    <div className="spreadsheet-grid" style={{ display: "flex", flexDirection: "column", height: "100%", background: "#fff" }}>
+    <div className="spreadsheet-grid" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--surface)" }}>
       <div className="grid-body" style={{ flex: 1, minHeight: 0, position: "relative" }}>
         <div
           ref={containerRef}
@@ -673,7 +673,7 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
             <div
               onMouseDown={(e) => { e.preventDefault(); selectAll(); }}
               title="全选"
-              style={{ position: "absolute", left: 0, top: 0, width: HEADER_W, height: HEADER_H, background: "#f8fafc", borderRight: `1px solid ${GRID_LINE}`, borderBottom: `1px solid ${GRID_LINE}`, cursor: "pointer" }}
+              style={{ position: "absolute", left: 0, top: 0, width: HEADER_W, height: HEADER_H, background: "var(--surface-2)", borderRight: `1px solid ${GRID_LINE}`, borderBottom: `1px solid ${GRID_LINE}`, cursor: "pointer" }}
             />
 
             {/* Column headers */}
@@ -683,9 +683,10 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
                 return (
                   <div
                     key={c}
+                    className={"col-head" + (selected ? " is-selected" : "")}
                     onMouseDown={(e) => { if ((e.target as HTMLElement).classList.contains("col-resize-handle")) return; e.preventDefault(); selectCol(c, e.shiftKey); }}
                     onDoubleClick={(e) => { if ((e.target as HTMLElement).classList.contains("col-resize-handle")) return; autoFitCol(c); }}
-                    style={{ position: "absolute", left: x, top: 0, width: w, height: HEADER_H, borderRight: `1px solid ${GRID_LINE}`, borderBottom: `1px solid ${GRID_LINE}`, background: selected ? "#dbeafe" : "#f8fafc", color: "#475569", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", userSelect: "none", cursor: "pointer" }}
+                    style={{ position: "absolute", left: x, top: 0, width: w, height: HEADER_H }}
                   >
                     {colToLetter(c)}
                     <button
@@ -693,7 +694,7 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
                       title="筛选"
                       onMouseDown={(e) => e.stopPropagation()}
                       onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget.closest(".spreadsheet-colheads") as HTMLElement).getBoundingClientRect(); openFilter(c, r.left + x + 6, r.top + HEADER_H + 2); }}
-                      style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", width: 14, height: 14, border: "none", background: "transparent", color: filterState?.col === c ? "#0071e3" : "#94a3b8", fontSize: 11, padding: 0, cursor: "pointer", lineHeight: 1 }}
+                      style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", width: 14, height: 14, border: "none", background: "transparent", color: filterState?.col === c ? "var(--accent)" : "var(--text-3)", fontSize: 11, padding: 0, cursor: "pointer", lineHeight: 1 }}
                     >
                       ▼
                     </button>
@@ -720,9 +721,10 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
                 return (
                   <div
                     key={r}
+                    className={"row-head" + (selected ? " is-selected" : "")}
                     onMouseDown={(e) => { if ((e.target as HTMLElement).classList.contains("row-resize-handle")) return; e.preventDefault(); selectRow(r, e.shiftKey); }}
                     onDoubleClick={(e) => { if ((e.target as HTMLElement).classList.contains("row-resize-handle")) return; autoFitRow(r); }}
-                    style={{ position: "absolute", left: 0, top: y, width: HEADER_W, height: h, borderRight: `1px solid ${GRID_LINE}`, borderBottom: `1px solid ${GRID_LINE}`, background: selected ? "#dbeafe" : "#f8fafc", color: "#475569", fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", userSelect: "none", cursor: "pointer" }}
+                    style={{ position: "absolute", left: 0, top: y, width: HEADER_W, height: h }}
                   >
                     {r + 1}
                     <div
@@ -782,7 +784,7 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
               })}
 
               {selRange && !editing && (
-                <div style={{ position: "absolute", left: colOffsets[selRange.startCol], top: rowOffsets[selRange.startRow], width: colOffsets[selRange.endCol + 1] - colOffsets[selRange.startCol], height: rowOffsets[selRange.endRow + 1] - rowOffsets[selRange.startRow], background: "rgba(59,130,246,0.08)", border: "2px solid #3b82f6", boxSizing: "border-box", pointerEvents: "none", zIndex: 10 }} />
+                <div style={{ position: "absolute", left: colOffsets[selRange.startCol], top: rowOffsets[selRange.startRow], width: colOffsets[selRange.endCol + 1] - colOffsets[selRange.startCol], height: rowOffsets[selRange.endRow + 1] - rowOffsets[selRange.startRow], background: "var(--accent-soft)", border: "2px solid var(--accent)", boxSizing: "border-box", pointerEvents: "none", zIndex: 10 }} />
               )}
 
               {/* Active cell outline */}
@@ -791,19 +793,19 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
                 const r = m ?? { startRow: sel.activeRow, startCol: sel.activeCol, endRow: sel.activeRow, endCol: sel.activeCol };
                 const ax = colOffsets[r.startCol], ay = rowOffsets[r.startRow];
                 const aw = colOffsets[r.endCol + 1] - ax, ah = rowOffsets[r.endRow + 1] - ay;
-                return <div style={{ position: "absolute", left: ax, top: ay, width: aw, height: ah, border: "2px solid #3b82f6", boxSizing: "border-box", pointerEvents: "none", zIndex: 11 }} />;
+                return <div style={{ position: "absolute", left: ax, top: ay, width: aw, height: ah, border: "2px solid var(--accent)", boxSizing: "border-box", pointerEvents: "none", zIndex: 11 }} />;
               })()}
 
               {/* Fill handle dot */}
               {!editing && (() => {
                 const fx = colOffsets[selRange.endCol + 1] - 4;
                 const fy = rowOffsets[selRange.endRow + 1] - 4;
-                return <div onMouseDown={startFillDrag} style={{ position: "absolute", left: fx, top: fy, width: 8, height: 8, background: FILL_COLOR, border: "1px solid #fff", cursor: "crosshair", zIndex: 12, boxShadow: "0 0 0 1px rgba(0,0,0,0.2)" }} />;
+                return <div onMouseDown={startFillDrag} style={{ position: "absolute", left: fx, top: fy, width: 9, height: 9, background: FILL_COLOR, border: "2px solid #fff", borderRadius: 2, cursor: "crosshair", zIndex: 12, boxShadow: "0 1px 3px rgba(0,0,0,0.35)" }} />;
               })()}
 
               {/* Fill destination preview */}
               {fillDst && (
-                <div style={{ position: "absolute", left: colOffsets[fillDst.startCol], top: rowOffsets[fillDst.startRow], width: colOffsets[fillDst.endCol + 1] - colOffsets[fillDst.startCol], height: rowOffsets[fillDst.endRow + 1] - rowOffsets[fillDst.startRow], border: "2px dashed #3b82f6", boxSizing: "border-box", pointerEvents: "none", zIndex: 12 }} />
+                <div style={{ position: "absolute", left: colOffsets[fillDst.startCol], top: rowOffsets[fillDst.startRow], width: colOffsets[fillDst.endCol + 1] - colOffsets[fillDst.startCol], height: rowOffsets[fillDst.endRow + 1] - rowOffsets[fillDst.startRow], border: "2px dashed var(--accent)", boxSizing: "border-box", pointerEvents: "none", zIndex: 12 }} />
               )}
 
               {/* Editing overlay */}
@@ -820,10 +822,10 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
                     width: Math.max(frame.w, 80),
                     height: Math.max(frame.h, 24),
                     boxSizing: "border-box",
-                    border: "1px solid #3b82f6",
-                    boxShadow: "0 0 0 2px rgba(59,130,246,0.22)",
+                    border: "1px solid var(--accent)",
+                    boxShadow: "0 0 0 2px var(--accent-soft)",
                     outline: "none",
-                    background: "#fff",
+                    background: "var(--surface)",
                     font: `${editCellSize(editing, rows)}px -apple-system,Segoe UI,Roboto,sans-serif`,
                     fontWeight: editing ? (rows[editing.row]?.[editing.col]?.c?.bold ? 700 : 400) : 400,
                     color: editing ? resolveColor(rows[editing.row]?.[editing.col]?.c?.color) ?? "#1d1d1f" : "#1d1d1f",

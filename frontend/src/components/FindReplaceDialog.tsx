@@ -85,66 +85,48 @@ export default function FindReplaceDialog({ onClose }: Props) {
 
   return (
     <div
-      className="find-replace-overlay"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 200,
-        background: "rgba(0,0,0,0.25)",
-        display: "flex",
-        alignItems: "flex-start",
-        justifyContent: "center",
-      }}
+      className="dialog-overlay"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        className="find-replace-dialog"
-        style={{
-          marginTop: 80,
-          background: "#fff",
-          borderRadius: 12,
-          boxShadow: "0 12px 40px rgba(0,0,0,0.2)",
-          padding: 16,
-          width: 400,
-          fontSize: 13,
-        }}
-      >
+      <div className="dialog" style={{ width: 400 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <strong>查找替换 · {sheet?.name}</strong>
-          <button onClick={onClose} style={{ border: "none", background: "transparent", fontSize: 16, cursor: "pointer", color: "#6e6e73" }} aria-label="关闭">×</button>
+          <strong className="dialog-title" style={{ marginBottom: 0 }}>查找替换 · {sheet?.name}</strong>
+          <button onClick={onClose} className="tb-btn" style={{ height: 26, minWidth: 26 }} aria-label="关闭">×</button>
         </div>
 
-        <label style={{ display: "block", color: "#6e6e73", marginBottom: 4 }}>查找</label>
+        <label style={{ display: "block", color: "var(--text-2)", marginBottom: 4 }}>查找</label>
         <input
           autoFocus
           value={find}
           onChange={(e) => setFind(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); runFind(); } }}
-          style={{ width: "100%", padding: "6px 8px", border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, boxSizing: "border-box" }}
+          className="ui-input"
+          style={{ width: "100%", boxSizing: "border-box" }}
         />
 
-        <label style={{ display: "block", color: "#6e6e73", margin: "10px 0 4px" }}>替换为</label>
+        <label style={{ display: "block", color: "var(--text-2)", margin: "10px 0 4px" }}>替换为</label>
         <input
           value={replace}
           onChange={(e) => setReplace(e.target.value)}
-          style={{ width: "100%", padding: "6px 8px", border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, boxSizing: "border-box" }}
+          className="ui-input"
+          style={{ width: "100%", boxSizing: "border-box" }}
         />
 
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-          <button onClick={runFind} style={btnStyle}>查找下一个</button>
-          <button onClick={replaceAll} style={btnStyle}>全部替换</button>
+          <button onClick={runFind} className="btn-ghost" style={{ flex: 1 }}>查找下一个</button>
+          <button onClick={replaceAll} className="btn-ghost" style={{ flex: 1 }}>全部替换</button>
         </div>
 
         {searched ? (
-          <div style={{ marginTop: 10, color: "#6e6e73" }}>
+          <div style={{ marginTop: 10, color: "var(--text-2)" }}>
             {matches.length === 0 ? "没有找到匹配项" : `找到 ${matches.length} 个匹配项`}
-            {replaced != null ? <span style={{ color: "#0071e3" }}> · 已替换 {replaced} 处</span> : null}
-            <div style={{ maxHeight: 160, overflow: "auto", marginTop: 6 }}>
+            {replaced != null ? <span style={{ color: "var(--accent)" }}> · 已替换 {replaced} 处</span> : null}
+            <div style={{ maxHeight: 160, overflow: "auto", marginTop: 6, borderRadius: 8, border: "1px solid var(--border)" }}>
               {matches.slice(0, 60).map((m, i) => (
-                <div key={i} style={{ padding: "3px 6px", borderBottom: "1px solid rgba(0,0,0,0.05)", display: "flex", gap: 8 }}>
-                  <code style={{ color: "#0071e3", minWidth: 44 }}>{m.ref}</code>
+                <div key={i} style={{ padding: "4px 8px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8 }}>
+                  <code style={{ color: "var(--accent)", minWidth: 44 }}>{m.ref}</code>
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.value}</span>
                 </div>
               ))}
@@ -156,12 +138,3 @@ export default function FindReplaceDialog({ onClose }: Props) {
   );
 }
 
-const btnStyle: React.CSSProperties = {
-  flex: 1,
-  padding: "7px 0",
-  border: "1px solid rgba(0,0,0,0.14)",
-  borderRadius: 6,
-  background: "#fbfbfd",
-  cursor: "pointer",
-  color: "#1d1d1f",
-};

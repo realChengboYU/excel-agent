@@ -155,11 +155,11 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
     return (
       <div className="excel-workbook" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
         {/* Formula bar */}
-        <div className="formula-bar" style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderBottom: "1px solid rgba(0,0,0,0.08)", background: "#fbfbfd" }}>
-          <span style={{ minWidth: 62, fontSize: 12, color: "#6e6e73", textAlign: "center", border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, padding: "3px 4px", background: "#fff", userSelect: "text" }}>{activeRef}</span>
-          <span style={{ color: "#6e6e73", fontSize: 13, fontStyle: "italic", userSelect: "none" }}>fx</span>
+        <div className="formula-bar">
+          <span className="fx-box">{activeRef}</span>
+          <span className="fx-label">fx</span>
           <input
-            style={{ flex: 1, fontSize: 13, padding: "4px 8px", border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, outline: "none", background: "#fff", color: "#1d1d1f" }}
+            className="fx-input"
             value={formulaBarValue}
             onChange={(e) => handleFormulaChange(e.target.value)}
             onBlur={handleFormulaCommit}
@@ -180,30 +180,19 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
         </div>
 
         {/* Sheet tabs */}
-        <div className="sheet-tabs" style={{ display: "flex", alignItems: "center", gap: 0, borderTop: "1px solid rgba(0,0,0,0.08)", background: "#fbfbfd", overflowX: "auto", padding: "2px 6px" }}>
+        <div className="sheet-tabs">
           <button
             type="button"
             onClick={addSheet}
             title="新建工作表"
-            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, marginRight: 4, border: "none", background: "transparent", color: "#0071e3", fontSize: 18, lineHeight: 1, cursor: "pointer", borderRadius: 6, flexShrink: 0 }}
+            className="sheet-add"
           >+</button>
           {model.sheets.map((s, i) => (
             <div
               key={s.name + i}
               onClick={() => switchSheet(i)}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setTabMenu({ x: e.clientX, y: e.clientY, index: i }); }}
-              style={{
-                padding: "5px 14px",
-                fontSize: 12,
-                border: "none",
-                background: i === model.activeSheet ? "#fff" : "transparent",
-                color: i === model.activeSheet ? "#1d1d1f" : "#6e6e73",
-                borderBottom: i === model.activeSheet ? "2px solid #0071e3" : "2px solid transparent",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                userSelect: "none",
-                position: "relative",
-              }}
+              className={"sheet-tab" + (i === model.activeSheet ? " is-active" : "")}
               title={renaming === i ? undefined : `${s.name}（右键重命名/删除）`}
             >
               {renaming === i ? (
@@ -217,7 +206,7 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
                     else if (e.key === "Escape") { setRenaming(null); }
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  style={{ width: 80, fontSize: 12, padding: "1px 4px", border: "1px solid #0071e3", borderRadius: 3, outline: "none", background: "#fff", color: "#1d1d1f" }}
+                  style={{ width: 80, fontSize: 12, padding: "1px 4px", border: "1px solid var(--accent)", borderRadius: 3, outline: "none", background: "var(--surface)", color: "var(--text)" }}
                 />
               ) : (
                 s.name

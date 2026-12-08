@@ -54,21 +54,8 @@ function hexToColorRef(hex: string): { argb: string } | undefined {
   return { argb: `FF${m[1].toUpperCase()}` };
 }
 
-const btn = (active?: boolean): React.CSSProperties => ({
-  minWidth: 26,
-  height: 26,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  borderRadius: 5,
-  border: "none",
-  background: active ? "#e8f1ff" : "transparent",
-  color: active ? "#1d6fe8" : "#5f6469",
-  cursor: "pointer",
-  fontSize: 12,
-  transition: "background 0.1s",
-});
-const Divider = () => <span style={{ width: 1, height: 20, background: "#e6e8eb", margin: "0 4px" }} />;
+const btnCls = (active?: boolean) => (active ? "tb-btn is-active" : "tb-btn");
+const Divider = () => <span className="tb-divider" />;
 
 const ACCEPT = ".xlsx,.xlsm,.xlsb,.xls,.csv";
 
@@ -160,36 +147,36 @@ export default function Toolbar({ model, gridRef, onImport }: ToolbarProps) {
   const size = format?.fontSize || 13;
 
   return (
-    <div className="toolbar" style={{ display: "flex", alignItems: "center", gap: 2, padding: "4px 8px", borderBottom: "1px solid rgba(0,0,0,0.08)", background: "#fbfbfd", flexWrap: "nowrap", overflowX: "auto", userSelect: "none" }}>
-      <button type="button" style={btn()} onClick={undo} disabled={!canUndo} title="撤销 (Ctrl+Z)">
+    <div className="toolbar">
+      <button type="button" className={btnCls()} onClick={undo} disabled={!canUndo} title="撤销 (Ctrl+Z)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 10h10a5 5 0 0 1 0 10H9" /><polyline points="7 14 3 10 7 6" /></svg>
       </button>
-      <button type="button" style={btn()} onClick={redo} disabled={!canRedo} title="重做 (Ctrl+Y)">
+      <button type="button" className={btnCls()} onClick={redo} disabled={!canRedo} title="重做 (Ctrl+Y)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10H11a5 5 0 0 0 0 10h4" /><polyline points="17 14 21 10 17 6" /></svg>
       </button>
       <Divider />
 
       {/* Font size */}
-      <select value={size} onChange={(e) => { const s = parseInt(e.target.value, 10); if (!isNaN(s)) applyFormat({ fontSize: s }); }} style={selStyle} title="字号">
+      <select value={size} onChange={(e) => { const s = parseInt(e.target.value, 10); if (!isNaN(s)) applyFormat({ fontSize: s }); }} className="ui-select" style={{ width: 44 }} title="字号">
         {FONT_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
       </select>
 
-      <button type="button" style={btn(format?.bold)} onClick={() => applyFormat({ bold: !format?.bold })} title="加粗 (Ctrl+B)">B</button>
-      <button type="button" style={{ ...btn(format?.italic), fontStyle: "italic" }} onClick={() => applyFormat({ italic: !format?.italic })} title="斜体 (Ctrl+I)">I</button>
-      <button type="button" style={{ ...btn(!!format?.underline), textDecoration: "underline" }} onClick={() => applyFormat({ underline: !format?.underline })} title="下划线 (Ctrl+U)">U</button>
-      <button type="button" style={btn(format?.wrapText)} onClick={() => applyFormat({ wrapText: !format?.wrapText })} title="自动换行">
+      <button type="button" className={btnCls(format?.bold)} onClick={() => applyFormat({ bold: !format?.bold })} title="加粗 (Ctrl+B)">B</button>
+      <button type="button" className={btnCls(format?.italic)} style={{ fontStyle: "italic" }} onClick={() => applyFormat({ italic: !format?.italic })} title="斜体 (Ctrl+I)">I</button>
+      <button type="button" className={btnCls(!!format?.underline)} style={{ textDecoration: "underline" }} onClick={() => applyFormat({ underline: !format?.underline })} title="下划线 (Ctrl+U)">U</button>
+      <button type="button" className={btnCls(format?.wrapText)} onClick={() => applyFormat({ wrapText: !format?.wrapText })} title="自动换行">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h15a3 3 0 1 1 0 6h-4" /></svg>
       </button>
       <Divider />
 
       {/* Alignment */}
-      <button type="button" style={btn(currentAlign === "left")} onClick={() => applyFormat({ align: "left" })} title="左对齐">
+      <button type="button" className={btnCls(currentAlign === "left")} onClick={() => applyFormat({ align: "left" })} title="左对齐">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M3 12h10M3 18h14" /></svg>
       </button>
-      <button type="button" style={btn(currentAlign === "center")} onClick={() => applyFormat({ align: "center" })} title="居中对齐">
+      <button type="button" className={btnCls(currentAlign === "center")} onClick={() => applyFormat({ align: "center" })} title="居中对齐">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M6 12h12M5 18h14" /></svg>
       </button>
-      <button type="button" style={btn(currentAlign === "right")} onClick={() => applyFormat({ align: "right" })} title="右对齐">
+      <button type="button" className={btnCls(currentAlign === "right")} onClick={() => applyFormat({ align: "right" })} title="右对齐">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M11 12h10M7 18h14" /></svg>
       </button>
       <Divider />
@@ -200,34 +187,34 @@ export default function Toolbar({ model, gridRef, onImport }: ToolbarProps) {
       <Divider />
 
       {/* Number format */}
-      <select value={numFmtKey} onChange={(e) => applyFormat({ numFmt: categoryToNumFmt(e.target.value) })} style={{ ...selStyle, width: 72 }} title="数字格式">
+      <select value={numFmtKey} onChange={(e) => applyFormat({ numFmt: categoryToNumFmt(e.target.value) })} className="ui-select" style={{ width: 72 }} title="数字格式">
         {NUM_FMT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
       </select>
       <Divider />
 
       {/* Sort */}
-      <button type="button" style={btn()} onClick={() => handleQuickSort("asc")} title="升序排序">
+      <button type="button" className={btnCls()} onClick={() => handleQuickSort("asc")} title="升序排序">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h12M3 12h8M3 18h4" /><path d="M18 4v16" /><polyline points="15 7 18 4 21 7" /></svg>
       </button>
-      <button type="button" style={btn()} onClick={() => handleQuickSort("desc")} title="降序排序">
+      <button type="button" className={btnCls()} onClick={() => handleQuickSort("desc")} title="降序排序">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h12M3 12h8M3 18h4" /><path d="M18 20V4" /><polyline points="15 17 18 20 21 17" /></svg>
       </button>
-      <button type="button" style={btn()} onClick={() => setSortOpen(true)} title="多级排序">
+      <button type="button" className={btnCls()} onClick={() => setSortOpen(true)} title="多级排序">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h12M3 12h8M3 18h4" /><path d="M17 4v16" /><polyline points="14 7 17 4 20 7" /><polyline points="14 17 17 20 20 17" /></svg>
       </button>
-      <button type="button" style={btn()} onClick={handleAutoFitCols} title="自适应列宽">
+      <button type="button" className={btnCls()} onClick={handleAutoFitCols} title="自适应列宽">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 3H3v18h18V3z" /><path d="M9 3v18M15 3v18M3 9h18M3 15h18" /></svg>
       </button>
-      <button type="button" style={btn()} onClick={() => setFindOpen(true)} title="查找替换 (Ctrl+F)">
+      <button type="button" className={btnCls()} onClick={() => setFindOpen(true)} title="查找替换 (Ctrl+F)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
       </button>
 
       {/* Right: file ops */}
-      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 4 }}>
-        <button type="button" onClick={handleDuplicateSheet} style={textBtn} title="复制当前工作表">复制工作表</button>
-        <button type="button" onClick={handleExportXlsx} style={textBtn} title="导出 Excel">导出</button>
-        <button type="button" onClick={handleExportCsv} style={textBtn} title="导出 CSV">CSV</button>
-        <button type="button" onClick={handlePickFile} disabled={busy} style={{ ...textBtn, color: "#1d6fe8", background: "#e8f1ff", fontWeight: 600 }} title="导入 Excel">{busy ? "导入中…" : "导入"}</button>
+      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 2 }}>
+        <button type="button" onClick={handleDuplicateSheet} className="tb-text" title="复制当前工作表">复制工作表</button>
+        <button type="button" onClick={handleExportXlsx} className="tb-text" title="导出 Excel">导出</button>
+        <button type="button" onClick={handleExportCsv} className="tb-text" title="导出 CSV">CSV</button>
+        <button type="button" onClick={handlePickFile} disabled={busy} className="tb-text is-accent" title="导入 Excel">{busy ? "导入中…" : "导入"}</button>
         <input ref={fileInputRef} type="file" accept={ACCEPT} onChange={handleFileChange} style={{ display: "none" }} />
       </div>
 
@@ -245,46 +232,22 @@ export default function Toolbar({ model, gridRef, onImport }: ToolbarProps) {
   );
 }
 
-const selStyle: React.CSSProperties = {
-  height: 24,
-  padding: "0 4px",
-  border: "1px solid #e0e2e5",
-  borderRadius: 5,
-  background: "#fff",
-  fontSize: 12,
-  color: "#3a3f45",
-  outline: "none",
-  cursor: "pointer",
-  width: 44,
-};
-const textBtn: React.CSSProperties = {
-  height: 26,
-  padding: "0 8px",
-  borderRadius: 5,
-  border: "none",
-  background: "transparent",
-  color: "#5f6469",
-  fontSize: 12,
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-};
-
 function ColorButton({ label, color, onChange, type }: { label: string; color: string; onChange: (hex: string) => void; type: "fill" | "text" }) {
   const [open, setOpen] = useState(false);
   return (
     <div style={{ position: "relative" }}>
-      <button type="button" style={btn()} title={label} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={btnCls()} title={label} onClick={() => setOpen((o) => !o)}>
         {type === "text" ? (
           <span style={{ fontSize: 12, fontWeight: 700, color, lineHeight: 1 }}>A</span>
         ) : (
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 12l10 5 10-5" /></svg>
         )}
-        <span style={{ width: 14, height: 3, borderRadius: 1, background: color, border: "1px solid #d1d5db", marginTop: 1 }} />
+        <span style={{ width: 14, height: 3, borderRadius: 1, background: color, border: "1px solid var(--border-strong)", marginTop: 1 }} />
       </button>
       {open && (
-        <div style={{ position: "absolute", top: 30, left: 0, zIndex: 100, background: "#fff", borderRadius: 6, boxShadow: "0 4px 16px rgba(0,0,0,0.15)", padding: 8 }}>
+        <div className="color-pop" style={{ top: 30, left: 0 }}>
           <input type="color" defaultValue={color} onChange={(e) => { onChange(e.target.value); setOpen(false); }} style={{ width: 120, height: 40, border: "none", cursor: "pointer" }} />
-          <button type="button" onClick={() => setOpen(false)} style={{ display: "block", width: "100%", marginTop: 6, padding: "3px 0", border: "1px solid #e0e2e5", borderRadius: 5, background: "#fff", fontSize: 12, cursor: "pointer" }}>取消</button>
+          <button type="button" onClick={() => setOpen(false)} className="ui-input" style={{ display: "block", width: "100%", marginTop: 6, height: 24, padding: "2px 0", fontSize: 12 }}>取消</button>
         </div>
       )}
     </div>

@@ -691,7 +691,9 @@ body {
   cursor: pointer;
   box-shadow: var(--shadow-sm);
   opacity: 0.85;
+  transition: opacity 0.15s, background 0.15s;
 }
+.aui-scrollbtn:hover { opacity: 1; background: var(--accent-soft); color: var(--accent); }
 
 /* composer */
 .aui-composer {
@@ -749,6 +751,8 @@ body {
   background: var(--accent-2);
   transform: scale(1.05);
 }
+.aui-send:active { transform: scale(0.92); }
+.aui-send:disabled { opacity: 0.5; cursor: default; transform: none; }
 
 /* ====================================================================
    Toolbar (import / export / undo / redo / find-replace / auto-fit)
@@ -996,3 +1000,351 @@ body {
   color: var(--green);
   font-weight: 500;
 }
+
+/* ====================================================================
+   Shared UI primitives & micro-interactions
+   ==================================================================== */
+:root {
+  --hover: rgba(0, 0, 0, 0.05);
+  --hover-2: rgba(0, 0, 0, 0.09);
+  --focus-ring: 0 0 0 3px var(--accent-soft);
+}
+
+/* generic toolbars strip */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  user-select: none;
+  scrollbar-width: thin;
+}
+
+/* icon toolbar button */
+.tb-btn {
+  min-width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 12px;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.05s ease;
+  flex-shrink: 0;
+}
+.tb-btn:hover { background: var(--hover); color: var(--text); }
+.tb-btn:active { background: var(--hover-2); transform: scale(0.96); }
+.tb-btn.is-active { background: var(--accent-soft); color: var(--accent); }
+.tb-btn.is-active:hover { background: var(--accent-soft); color: var(--accent); }
+.tb-btn:disabled { opacity: 0.35; cursor: default; background: transparent; color: var(--text-2); transform: none; }
+.tb-btn:focus-visible,
+.ui-select:focus-visible,
+.ui-input:focus-visible,
+.tb-text:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tb-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 5px;
+  flex-shrink: 0;
+}
+
+/* text (label) button */
+.tb-text {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.tb-text:hover { background: var(--hover); color: var(--text); }
+.tb-text:active { background: var(--hover-2); }
+.tb-text:disabled { opacity: 0.4; cursor: default; background: transparent; }
+.tb-text.is-accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.tb-text.is-accent:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* selects / inputs */
+.ui-select,
+.ui-input {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.ui-select:hover { border-color: var(--accent); }
+.ui-select:focus,
+.ui-input:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.ui-input { cursor: text; }
+
+/* context menu / dropdown */
+.menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 168px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  user-select: none;
+  animation: menu-in 0.12s ease;
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-3px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.menu-item:hover { background: var(--accent-soft); color: var(--accent); }
+.menu-item:disabled { color: var(--text-3); cursor: default; background: transparent; }
+.menu-sep { height: 1px; margin: 5px -1px; background: var(--border); }
+
+/* color popover */
+.color-pop {
+  position: absolute;
+  z-index: 100;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+  animation: menu-in 0.12s ease;
+}
+
+/* modal dialogs */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.16);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 80px;
+  animation: fade-in 0.15s ease;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.dialog {
+  width: 360px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: var(--shadow-lg);
+  animation: menu-in 0.15s ease;
+}
+.dialog-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+
+.btn-ghost {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn-ghost:hover { background: var(--hover); }
+.btn-ghost:active { background: var(--hover-2); }
+.btn-ghost:disabled { opacity: 0.5; cursor: default; background: var(--surface); }
+.btn-primary {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.05s;
+}
+.btn-primary:hover { background: var(--accent-2); }
+.btn-primary:active { transform: scale(0.97); }
+
+/* sheet tabs */
+.sheet-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  overflow-x: auto;
+  padding: 3px 6px;
+  scrollbar-width: thin;
+}
+.sheet-tab {
+  padding: 6px 14px;
+  font-size: 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  position: relative;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.sheet-tab:hover { background: var(--hover); color: var(--text); }
+.sheet-tab.is-active { background: var(--surface); color: var(--text); border-bottom-color: var(--accent); }
+.sheet-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 5px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 7px;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.05s ease;
+}
+.sheet-add:hover { background: var(--accent-soft); }
+.sheet-add:active { transform: scale(0.94); }
+
+/* formula bar */
+.formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.fx-box {
+  min-width: 62px;
+  font-size: 12px;
+  color: var(--text-2);
+  text-align: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 3px 4px;
+  background: var(--surface);
+  user-select: text;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.fx-label { color: var(--text-2); font-size: 13px; font-style: italic; user-select: none; }
+.fx-input {
+  flex: 1;
+  font-size: 13px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.fx-input:focus { border-color: var(--accent); box-shadow: var(--focus-ring); }
+
+/* status bar */
+.selection-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text-2);
+  user-select: none;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.selection-statusbar .sb-strong { font-weight: 600; color: var(--text); }
+.selection-statusbar span[class] { color: inherit; }
+
+/* spreadsheet grid headers */
+.col-head,
+.row-head {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  overflow: visible;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.col-head { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.row-head { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.col-head:hover,
+.row-head:hover { background: var(--hover); color: var(--text); }
+.col-head.is-selected,
+.row-head.is-selected { background: var(--accent-soft); color: var(--accent); }
+.col-head.is-selected:hover,
+.row-head.is-selected:hover { background: var(--accent-soft); color: var(--accent); }
+
+.col-resize-handle:hover,
+.row-resize-handle:hover { background: var(--accent); opacity: 0.4; }
+
+/* thin, modern scrollbars */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.28); background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }

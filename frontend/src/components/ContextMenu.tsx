@@ -46,20 +46,20 @@ export default function ContextMenu({ x, y, items, onClose }: Props) {
   return (
     <div
       ref={ref}
-      className="spreadsheet-context-menu"
-      style={{ position: "fixed", left, top, width: menuW, background: "#fff", borderRadius: 8, boxShadow: "0 8px 28px rgba(0,0,0,0.22)", border: "1px solid rgba(0,0,0,0.08)", padding: "4px", zIndex: 2000, userSelect: "none" }}
+      className="spreadsheet-context-menu menu"
+      style={{ left, top, width: menuW }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {items.map((it, i) =>
         it.separator ? (
-          <div key={i} style={{ height: 1, background: "rgba(0,0,0,0.08)", margin: "4px 6px" }} />
+          <div key={i} className="menu-sep" />
         ) : (
           <button
             key={i}
             type="button"
+            className="menu-item"
             disabled={it.disabled}
             onClick={() => { it.onClick?.(); onClose(); }}
-            style={{ display: "block", width: "100%", textAlign: "left", padding: "6px 12px", border: "none", background: "transparent", color: it.disabled ? "#c0c4cc" : "#2f3439", fontSize: 13, borderRadius: 6, cursor: it.disabled ? "default" : "pointer" }}
           >
             {it.label}
           </button>

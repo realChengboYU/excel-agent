@@ -44,8 +44,8 @@ export default function AutoFilterDropdown({ x, y, unique, initial, onApply, onC
 
   return (
     <div
-      className="autofilter-dropdown"
-      style={{ position: "fixed", left: x, top: y, width: 230, background: "#fff", borderRadius: 10, boxShadow: "0 10px 36px rgba(0,0,0,0.22)", border: "1px solid rgba(0,0,0,0.08)", padding: 8, zIndex: 900 }}
+      className="autofilter-dropdown menu"
+      style={{ left: x, top: y, width: 232 }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <input
@@ -53,17 +53,18 @@ export default function AutoFilterDropdown({ x, y, unique, initial, onApply, onC
         placeholder="搜索…"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        style={{ width: "100%", boxSizing: "border-box", padding: "4px 8px", fontSize: 13, border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, marginBottom: 6, outline: "none" }}
+        className="ui-input"
+        style={{ width: "100%", boxSizing: "border-box", marginBottom: 6 }}
       />
-      <button type="button" onClick={toggleAll} style={{ fontSize: 12, color: "#0071e3", background: "none", border: "none", cursor: "pointer", marginBottom: 4 }}>
+      <button type="button" onClick={toggleAll} className="tb-text" style={{ padding: "0 4px", height: 24, fontSize: 12, marginBottom: 2 }}>
         {allShownSelected ? "全不选" : "全选"}
       </button>
-      <div style={{ maxHeight: 200, overflow: "auto", borderTop: "1px solid rgba(0,0,0,0.06)", paddingTop: 4 }}>
+      <div style={{ maxHeight: 200, overflow: "auto", borderTop: "1px solid var(--border)", paddingTop: 4 }}>
         {shown.map((u) => {
           const key = String(u.value);
           const checked = selected.has(key);
           return (
-            <label key={key} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, padding: "2px 2px", cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <label key={key} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, padding: "3px 6px", borderRadius: 6, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", transition: "background 0.1s" }}>
               <input
                 type="checkbox"
                 checked={checked}
@@ -75,16 +76,16 @@ export default function AutoFilterDropdown({ x, y, unique, initial, onApply, onC
                 }}
               />
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{key}</span>
-              <span style={{ color: "#9aa0a6", fontSize: 11 }}>{u.count}</span>
+              <span style={{ color: "var(--text-3)", fontSize: 11 }}>{u.count}</span>
             </label>
           );
         })}
-        {shown.length === 0 && <div style={{ fontSize: 12, color: "#9aa0a6", padding: "4px 2px" }}>无匹配项</div>}
+        {shown.length === 0 && <div style={{ fontSize: 12, color: "var(--text-3)", padding: "4px 6px" }}>无匹配项</div>}
       </div>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
-        <button type="button" onClick={() => { onClear(); onClose(); }} style={{ padding: "3px 10px", fontSize: 13, border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, background: "#fff", cursor: "pointer" }}>清除</button>
-        <button type="button" onClick={() => { setSelected(new Set()); setSearch(""); onClose(); }} style={{ padding: "3px 10px", fontSize: 13, border: "1px solid rgba(0,0,0,0.14)", borderRadius: 6, background: "#fff", cursor: "pointer" }}>取消</button>
-        <button type="button" onClick={() => { onApply({ allowed: selected, search }); onClose(); }} style={{ padding: "3px 12px", fontSize: 13, border: "none", borderRadius: 6, background: "#0071e3", color: "#fff", cursor: "pointer" }} disabled={!hasSelection && !search}>应用</button>
+        <button type="button" onClick={() => { onClear(); onClose(); }} className="btn-ghost" style={{ height: 26, padding: "0 10px" }}>清除</button>
+        <button type="button" onClick={() => { setSelected(new Set()); setSearch(""); onClose(); }} className="btn-ghost" style={{ height: 26, padding: "0 10px" }}>取消</button>
+        <button type="button" onClick={() => { onApply({ allowed: selected, search }); onClose(); }} className="btn-primary" style={{ height: 26, padding: "0 12px" }} disabled={!hasSelection && !search}>应用</button>
       </div>
     </div>
   );
