@@ -132,8 +132,12 @@ export type WorkbookModel = {
 /** A discrete, pure instruction an agent can apply to a workbook. */
 export type AgentAction =
   | { type: "edit_cell"; sheet: number | string; cell: string; value: unknown }
+  | { type: "set_range"; sheet: number | string; start: string; data: unknown[][] }
+  | { type: "clear_cells"; sheet: number | string; range: string }
   | { type: "add_row"; sheet: number | string; at: number; values: unknown[] }
+  | { type: "add_column"; sheet: number | string; at: string; values: unknown[] | null }
   | { type: "delete_row"; sheet: number | string; row: number }
+  | { type: "delete_column"; sheet: number | string; col: string }
   | {
       type: "sort_range";
       sheet: number | string;
@@ -141,7 +145,14 @@ export type AgentAction =
       column: string;
       direction?: "asc" | "desc";
     }
-  | { type: "filter"; sheet: number | string; range: string; column: string; value: unknown };
+  | { type: "filter"; sheet: number | string; range: string; column: string; value: unknown }
+  | { type: "format_cells"; sheet: number | string; range: string; format: Record<string, unknown> }
+  | { type: "set_formula"; sheet: number | string; cell: string; formula: string }
+  | { type: "create_sheet"; name: string }
+  | { type: "activate_sheet"; sheet: number | string }
+  | { type: "rename_sheet"; sheet: number | string; name: string }
+  | { type: "duplicate_sheet"; sheet: number | string; newName?: string }
+  | { type: "delete_sheet"; sheet: number | string };
 
 /** Resolve a sheet by index (into `sheets`) or by name. Returns null when not found. */
 export function resolveSheet(model: WorkbookModel, sheet: number | string): SheetModel | null {
@@ -187,6 +198,17 @@ export function applyAgentActions(
   let skipped = 0;
 
   for (const action of actions) {
+    if (action.type === "create_sheet") {
+      const name = action.name.trim();
+      if (!name) {
+        skipped++;
+        continue;
+      }
+      work.sheets.push({ name, rows: [[]] });
+      applied++;
+      continue;
+    }
+
     const sheet = resolveSheet(work, action.sheet);
     if (!sheet) {
       skipped++;

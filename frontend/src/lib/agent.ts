@@ -57,8 +57,12 @@ export function buildAgentSnapshot(model: WorkbookModel): AgentSnapshot {
 /**
  * Map a backend tool-call name + args to a frontend `AgentAction`.
  *
- * The five backend tools (Task 6) are `edit_cell`, `add_row`, `delete_row`,
- * `sort_range` and `filter`. An unknown tool name returns `null`. `direction`
+ * The backend tool catalog (Task on agent tools) is `edit_cell`, `add_row`,
+ * `delete_row`, `sort_range`, `filter`, `set_range`, `clear_cells`, `add_column`,
+ * `delete_column`, `format_cells`, `set_formula`, `create_sheet`, `activate_sheet`,
+ * `rename_sheet`, `duplicate_sheet`, `delete_sheet`, plus the read-only
+ * `get_sheet_data` (which is a read and therefore maps to `null` — it never
+ * mutates the workbook). An unknown tool name also returns `null`. `direction`
  * defaults to `"asc"`.
  */
 export function normalizeAgentAction(
@@ -73,6 +77,19 @@ export function normalizeAgentAction(
         cell: String(args.cell ?? ""),
         value: args.value,
       };
+    case "set_range":
+      return {
+        type: "set_range",
+        sheet: args.sheet as number | string,
+        start: String(args.start ?? ""),
+        data: Array.isArray(args.data) ? (args.data as unknown[][]) : [],
+      };
+    case "clear_cells":
+      return {
+        type: "clear_cells",
+        sheet: args.sheet as number | string,
+        range: String(args.range ?? ""),
+      };
     case "add_row":
       return {
         type: "add_row",
@@ -80,11 +97,24 @@ export function normalizeAgentAction(
         at: Number(args.at),
         values: Array.isArray(args.values) ? (args.values as unknown[]) : [],
       };
+    case "add_column":
+      return {
+        type: "add_column",
+        sheet: args.sheet as number | string,
+        at: String(args.at ?? ""),
+        values: Array.isArray(args.values) ? (args.values as unknown[]) : null,
+      };
     case "delete_row":
       return {
         type: "delete_row",
         sheet: args.sheet as number | string,
         row: Number(args.row),
+      };
+    case "delete_column":
+      return {
+        type: "delete_column",
+        sheet: args.sheet as number | string,
+        col: String(args.col ?? ""),
       };
     case "sort_range":
       return {
@@ -102,6 +132,41 @@ export function normalizeAgentAction(
         column: String(args.column ?? ""),
         value: args.value,
       };
+    case "format_cells":
+      return {
+        type: "format_cells",
+        sheet: args.sheet as number | string,
+        range: String(args.range ?? ""),
+        format:
+          args.format && typeof args.format === "object"
+            ? (args.format as Record<string, unknown>)
+            : {},
+      };
+    case "set_formula":
+      return {
+        type: "set_formula",
+        sheet: args.sheet as number | string,
+        cell: String(args.cell ?? ""),
+        formula: String(args.formula ?? ""),
+      };
+    case "create_sheet":
+      return { type: "create_sheet", name: String(args.name ?? "") };
+    case "activate_sheet":
+      return { type: "activate_sheet", sheet: args.sheet as number | string };
+    case "rename_sheet":
+      return {
+        type: "rename_sheet",
+        sheet: args.sheet as number | string,
+        name: String(args.name ?? ""),
+      };
+    case "duplicate_sheet":
+      return {
+        type: "duplicate_sheet",
+        sheet: args.sheet as number | string,
+        newName: args.new_name != null ? String(args.new_name) : undefined,
+      };
+    case "delete_sheet":
+      return { type: "delete_sheet", sheet: args.sheet as number | string };
     default:
       return null;
   }

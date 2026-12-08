@@ -19,7 +19,87 @@ describe("normalizeAgentAction", () => {
   });
 
   it("returns null for an unknown tool name", () => {
-    expect(normalizeAgentAction("delete_column", { sheet: "Sheet1", cell: "A1" })).toBeNull();
+    expect(normalizeAgentAction("copy_range", { sheet: "Sheet1", cell: "A1" })).toBeNull();
+  });
+
+  it("maps set_range args to a set_range AgentAction", () => {
+    expect(normalizeAgentAction("set_range", { sheet: 0, start: "A2", data: [[1, 2], [3, 4]] })).toEqual({
+      type: "set_range",
+      sheet: 0,
+      start: "A2",
+      data: [[1, 2], [3, 4]],
+    });
+  });
+
+  it("maps clear_cells args", () => {
+    expect(normalizeAgentAction("clear_cells", { sheet: "S", range: "A1:B2" })).toEqual({
+      type: "clear_cells",
+      sheet: "S",
+      range: "A1:B2",
+    });
+  });
+
+  it("maps add_column args (with values)", () => {
+    expect(normalizeAgentAction("add_column", { sheet: 0, at: "C", values: [1, 2] })).toEqual({
+      type: "add_column",
+      sheet: 0,
+      at: "C",
+      values: [1, 2],
+    });
+  });
+
+  it("maps delete_column args", () => {
+    expect(normalizeAgentAction("delete_column", { sheet: "S", col: "B" })).toEqual({
+      type: "delete_column",
+      sheet: "S",
+      col: "B",
+    });
+  });
+
+  it("maps format_cells args", () => {
+    expect(normalizeAgentAction("format_cells", { sheet: 0, range: "A1:B2", format: { bold: true } })).toEqual({
+      type: "format_cells",
+      sheet: 0,
+      range: "A1:B2",
+      format: { bold: true },
+    });
+  });
+
+  it("maps set_formula args", () => {
+    expect(normalizeAgentAction("set_formula", { sheet: 0, cell: "C1", formula: "SUM(A1:B1)" })).toEqual({
+      type: "set_formula",
+      sheet: 0,
+      cell: "C1",
+      formula: "SUM(A1:B1)",
+    });
+  });
+
+  it("maps create_sheet args", () => {
+    expect(normalizeAgentAction("create_sheet", { name: "New" })).toEqual({ type: "create_sheet", name: "New" });
+  });
+
+  it("maps activate_sheet args", () => {
+    expect(normalizeAgentAction("activate_sheet", { sheet: 0 })).toEqual({ type: "activate_sheet", sheet: 0 });
+  });
+
+  it("maps rename_sheet args", () => {
+    expect(normalizeAgentAction("rename_sheet", { sheet: "S", name: "Renamed" })).toEqual({
+      type: "rename_sheet",
+      sheet: "S",
+      name: "Renamed",
+    });
+  });
+
+  it("maps duplicate_sheet args", () => {
+    expect(normalizeAgentAction("duplicate_sheet", { sheet: 0, new_name: "Copy" })).toEqual({
+      type: "duplicate_sheet",
+      sheet: 0,
+      newName: "Copy",
+    });
+  });
+
+  it("maps delete_sheet args", () => {
+    expect(normalizeAgentAction("delete_sheet", { sheet: "S" })).toEqual({ type: "delete_sheet", sheet: "S" });
   });
 });
 
