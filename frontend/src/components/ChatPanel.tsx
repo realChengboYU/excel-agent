@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useStreamRuntime, useLangChainToolCalls } from "@assistant-ui/react-langchain";
 import {
   AssistantRuntimeProvider,
@@ -11,7 +11,8 @@ import {
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 
 import { useWorkbook } from "../workbookStore";
-import { applyAgentActions, type AgentAction } from "../lib/workbookModel";
+import { applyAgentActions, type AgentAction, type WorkbookModel } from "../lib/workbookModel";
+import { diffSheets, type DiffEntry } from "../lib/diff";
 import { buildAgentSnapshot, normalizeAgentAction } from "../lib/agent";
 
 /* ------------------------------------------------------------------ */
@@ -21,6 +22,7 @@ function ApplyToolCalls() {
   const toolCalls = useLangChainToolCalls();
   const { model, handleRef } = useWorkbook();
   const appliedIds = useRef<Set<string | undefined>>(new Set());
+  const [pending, setPending] = useState<{ model: WorkbookModel; diff: DiffEntry[] } | null>(null);
 
   useEffect(() => {
     const actions: AgentAction[] = [];
@@ -32,12 +34,43 @@ function ApplyToolCalls() {
       if (action) actions.push(action);
     }
     if (actions.length > 0) {
-      const result = applyAgentActions(model, actions);
-      if (result.applied > 0) handleRef.current?.applyModel(model);
+      const before = JSON.parse(JSON.stringify(model)) as WorkbookModel;
+      const result = JSON.parse(JSON.stringify(model)) as WorkbookModel;
+      const r = applyAgentActions(result, actions);
+      if (r.applied > 0) {
+        setPending({ model: result, diff: diffSheets(before.sheets, result.sheets) });
+      }
     }
-  }, [toolCalls, model, handleRef]);
+  }, [toolCalls, model]);
 
-  return null;
+  const confirm = useCallback(() => {
+    if (pending) {
+      handleRef.current?.applyModel(pending.model);
+      setPending(null);
+    }
+  }, [pending, handleRef]);
+
+  if (!pending) return null;
+  return (
+    <div className="aui-diff-confirm">
+      <div className="aui-diff-title">智能体建议修改 {pending.diff.length} 处</div>
+      <div className="aui-diff-list">
+        {pending.diff.slice(0, 12).map((d, i) => (
+          <div key={i} className="aui-diff-row">
+            <span className="aui-diff-cell">{d.sheet}!{d.a1}</span>
+            <span className="aui-diff-old">{String(d.before)}</span>
+            <span className="aui-diff-arrow">→</span>
+            <span className="aui-diff-new">{String(d.after)}</span>
+          </div>
+        ))}
+        {pending.diff.length > 12 && <div className="aui-diff-more">… 另有 {pending.diff.length - 12} 处</div>}
+      </div>
+      <div className="aui-diff-actions">
+        <button type="button" className="btn-primary" onClick={confirm}>应用</button>
+        <button type="button" className="btn-ghost" onClick={() => setPending(null)}>取消</button>
+      </div>
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ */
