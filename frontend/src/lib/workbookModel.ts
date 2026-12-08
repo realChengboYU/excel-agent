@@ -16,6 +16,7 @@
 
 import { parseA1, parseRange, parseColumn } from "./a1";
 import { setCellFormat, duplicateSheet } from "./format";
+import { insertCols, deleteCols } from "./editOps";
 
 /**
  * A color reference. Carries the full set of ways an xlsx can specify a color
@@ -184,6 +185,45 @@ function deepClone<T>(value: T): T {
   return value;
 }
 
+/** Shift `columnWidths` keys `>= after` up by 1 (for an inserted column). */
+function shiftColumnWidths(
+  widths: Record<number, number> | undefined,
+  after: number
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const [k, v] of Object.entries(widths ?? {})) {
+    const key = Number(k);
+    out[key >= after ? key + 1 : key] = v;
+  }
+  return out;
+}
+
+/** Drop the deleted column's width and shift keys `> del` down by 1. */
+function deleteColumnWidth(
+  widths: Record<number, number> | undefined,
+  del: number
+): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const [k, v] of Object.entries(widths ?? {})) {
+    const key = Number(k);
+    if (key === del) continue;
+    out[key > del ? key - 1 : key] = v;
+  }
+  return out;
+}
+
+/** Return `base`, or `base N` (N=2,3,…) so it never collides with an existing sheet name. */
+function uniqueSheetName(sheets: { name: string }[], base: string): string {
+  const used = new Set(sheets.map((s) => s.name.toLowerCase()));
+  let name = base;
+  let n = 2;
+  while (used.has(name.toLowerCase())) {
+    name = `${base} ${n}`;
+    n++;
+  }
+  return name;
+}
+
 /**
  * Apply a batch of agent actions to a deep copy of `model`, then write the
  * result back into the passed `model`. Never throws: an action that references
@@ -201,6 +241,10 @@ export function applyAgentActions(
     if (action.type === "create_sheet") {
       const name = action.name.trim();
       if (!name) {
+        skipped++;
+        continue;
+      }
+      if (work.sheets.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
         skipped++;
         continue;
       }
@@ -339,10 +383,13 @@ export function applyAgentActions(
           break;
         }
         const insertAt = colIdx + 1;
-        for (const row of sheet.rows) row.splice(insertAt, 0, { v: "" });
+        const idx = work.sheets.indexOf(sheet);
+        work = insertCols(work, idx, insertAt, 1);
+        const s = work.sheets[idx];
+        if (s.columnWidths) s.columnWidths = shiftColumnWidths(s.columnWidths, insertAt);
         if (action.values) {
-          const n = Math.min(action.values.length, sheet.rows.length);
-          for (let i = 0; i < n; i++) sheet.rows[i][insertAt].v = action.values[i];
+          const n = Math.min(action.values.length, s.rows.length);
+          for (let i = 0; i < n; i++) s.rows[i][insertAt].v = action.values[i];
         }
         applied++;
         break;
@@ -353,9 +400,10 @@ export function applyAgentActions(
           skipped++;
           break;
         }
-        for (const row of sheet.rows) {
-          if (colIdx < row.length) row.splice(colIdx, 1);
-        }
+        const idx = work.sheets.indexOf(sheet);
+        work = deleteCols(work, idx, colIdx, 1);
+        const s = work.sheets[idx];
+        if (s.columnWidths) s.columnWidths = deleteColumnWidth(s.columnWidths, colIdx);
         applied++;
         break;
       }
@@ -415,7 +463,7 @@ export function applyAgentActions(
           skipped++;
           break;
         }
-        if (work.sheets.some((s, i) => i !== idx && s.name === newName)) {
+        if (work.sheets.some((s, i) => i !== idx && s.name.toLowerCase() === newName.toLowerCase())) {
           skipped++;
           break;
         }
@@ -429,10 +477,20 @@ export function applyAgentActions(
           skipped++;
           break;
         }
-        work = duplicateSheet(work, idx);
-        if (action.newName && action.newName.trim()) {
-          work.sheets[work.sheets.length - 1].name = action.newName.trim();
+        const sourceName = work.sheets[idx].name;
+        const explicit = action.newName && action.newName.trim();
+        if (explicit) {
+          if (work.sheets.some((s) => s.name.toLowerCase() === explicit.toLowerCase())) {
+            skipped++;
+            break;
+          }
         }
+        const candidate = explicit ? explicit : `${sourceName} 副本`;
+        // Compute the unique name BEFORE duplicating, so the copy's own default
+        // name isn't mistaken for a collision.
+        const finalName = uniqueSheetName(work.sheets, candidate);
+        work = duplicateSheet(work, idx);
+        work.sheets[work.sheets.length - 1].name = finalName;
         applied++;
         break;
       }

@@ -208,4 +208,45 @@ describe("applyAgentActions", () => {
     expect(m.sheets).toHaveLength(1);
     expect(m.activeSheet).toBe(0);
   });
+
+  it("create_sheet refuses a duplicate name", () => {
+    const m = model();
+    apply(m, [{ type: "create_sheet", name: "New" }]);
+    expect(apply(m, [{ type: "create_sheet", name: "New" }]).skipped).toBe(1);
+    expect(m.sheets).toHaveLength(2);
+  });
+  it("duplicate_sheet refuses a newName that collides", () => {
+    const m = model();
+    apply(m, [{ type: "create_sheet", name: "New" }]);
+    expect(apply(m, [{ type: "duplicate_sheet", sheet: 0, newName: "New" }]).skipped).toBe(1);
+    expect(m.sheets).toHaveLength(2);
+  });
+  it("duplicate_sheet dedupes the default 副本 name", () => {
+    const m = model();
+    apply(m, [{ type: "duplicate_sheet", sheet: 0 }]);
+    expect(m.sheets).toHaveLength(2);
+    expect(m.sheets[1].name).toBe("Sheet1 副本");
+    const r = apply(m, [{ type: "duplicate_sheet", sheet: 0 }]);
+    expect(r.applied).toBe(1);
+    expect(m.sheets[2].name).toBe("Sheet1 副本 2");
+  });
+
+  it("delete_column remaps merges and shifts columnWidths", () => {
+    const m: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [{ name: "S", rows: [[{ v: "A" }, { v: "B" }, { v: "C" }]], merges: ["B1:C1"], columnWidths: { 0: 10, 1: 20, 2: 30 } }],
+    };
+    apply(m, [{ type: "delete_column", sheet: 0, col: "A" }]);
+    expect(m.sheets[0].merges).toEqual(["A1:B1"]);
+    expect(m.sheets[0].columnWidths).toEqual({ 0: 20, 1: 30 });
+  });
+  it("add_column remaps merges and shifts columnWidths", () => {
+    const m: WorkbookModel = {
+      activeSheet: 0,
+      sheets: [{ name: "S", rows: [[{ v: "A" }, { v: "B" }]], merges: ["A1:B1"], columnWidths: { 0: 10, 1: 20 } }],
+    };
+    apply(m, [{ type: "add_column", sheet: 0, at: "A", values: [] }]);
+    expect(m.sheets[0].merges).toEqual(["A1:C1"]);
+    expect(m.sheets[0].columnWidths).toEqual({ 0: 10, 2: 20 });
+  });
 });
