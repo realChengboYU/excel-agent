@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import type { Cell, WorkbookModel, SheetModel } from "../lib/workbookModel";
-import { resolveColor } from "../lib/workbookModel";
+import { resolveColor, getFreeze } from "../lib/workbookModel";
 import { parseMerges, findMergeAt, offsetPrefixSum, findVisibleStart, findVisibleEnd, colToLetter, DEFAULT_COL_PX, DEFAULT_ROW_PX } from "../lib/gridGeometry";
 import { formatCellValue } from "../lib/numberFormat";
 import { copyRange, pasteCells, clearRange, insertRows, insertCols, deleteRows, deleteCols } from "../lib/editOps";
@@ -402,6 +402,10 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
     setCtxMenu({ x: e.clientX, y: e.clientY });
   }, [resolveCellFromPointer, sel, selRange]);
 
+  const setFreeze = useCallback((rows: number, cols: number) => {
+    onModelChange({ ...model, sheets: model.sheets.map((s, i) => (i === model.activeSheet ? { ...s, freeze: { rows, cols } } : s)) });
+  }, [model, onModelChange]);
+
   // ---- Keyboard ---------------------------------------------------------------
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     const activeRow = sel.activeRow;
@@ -646,6 +650,63 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
     return <div style={{ padding: 24, color: "#6e6e73" }}>没有工作表</div>;
   }
 
+  // Frozen panes: the first `fz.rows` data rows / `fz.cols` data cols stay
+  // pinned while the rest scrolls. When both are 0 the grid behaves exactly as
+  // before (no overlays render). Frozen cells are interactive: their own
+  // mousedown selects the frozen coordinate, so a click never edits the wrong
+  // scrolled row.
+  const fz = getFreeze(sheet);
+  const fH = rowOffsets[fz.rows] ?? 0;
+  const fW = colOffsets[fz.cols] ?? 0;
+  const hasFrozen = fz.rows > 0 || fz.cols > 0;
+  const isFrozen = (row: number, col: number) => (fz.rows > 0 && row < fz.rows) || (fz.cols > 0 && col < fz.cols);
+  const pickFrozen = (row: number, col: number) => {
+    containerRef.current?.focus();
+    setSel({ activeRow: row, activeCol: col, startRow: row, startCol: col, endRow: row, endCol: col });
+    onActiveCellChange?.(row, col);
+  };
+  const freezeCell = (row: number, col: number) => {
+    const cell = rows[row]?.[col];
+    const x = colOffsets[col];
+    const y = rowOffsets[row];
+    const w = colOffsets[col + 1] - x;
+    const h = rowOffsets[row + 1] - y;
+    const style: React.CSSProperties = {
+      position: "absolute",
+      left: x,
+      top: y,
+      width: w,
+      height: h,
+      boxSizing: "border-box",
+      padding: "1px 4px",
+      fontSize: cell?.c?.fontSize ? `${cell.c.fontSize}px` : "13px",
+      lineHeight: "20px",
+      borderRight: "1px solid var(--border)",
+      borderBottom: "1px solid var(--border)",
+      ...cellStyleInline(cell),
+      ...borderStyleInline(cell),
+      overflow: "hidden",
+      display: "flex",
+      alignItems: "center",
+      pointerEvents: "auto",
+      cursor: "cell",
+    } as React.CSSProperties;
+    let align = cell?.c?.align;
+    if (!align && cell && typeof cell.v === "number") align = "right";
+    if (align) style.textAlign = align === "justify" || align === "fill" ? "justify" : align === "centerContinuous" || align === "distributed" ? "center" : align;
+    return (
+      <div
+        key={`${row}-${col}`}
+        style={style}
+        onMouseDown={(e) => { e.stopPropagation(); pickFrozen(row, col); }}
+        onDoubleClick={(e) => { e.stopPropagation(); startEditing(row, col); }}
+        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); pickFrozen(row, col); setCtxMenu({ x: e.clientX, y: e.clientY }); }}
+      >
+        {displayValue(cell)}
+      </div>
+    );
+  };
+
   const colHeaders = [];
   for (let c = vis.cStart; c <= vis.cEnd; c++) colHeaders.push({ c, x: colOffsets[c], w: colOffsets[c + 1] - colOffsets[c] });
   const rowHeaders = [];
@@ -751,7 +812,7 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
               {rowHeaders.map(({ r, y }) => (
                 <div key={`gh-${r}`} style={{ position: "absolute", left: 0, top: y, width: totalWidth, height: 1, background: GRID_LINE, pointerEvents: "none" }} />
               ))}
-              {visibleCells.map(({ row, col, x, y, w, h, cell }) => {
+              {visibleCells.filter(({ row, col }) => !isFrozen(row, col)).map(({ row, col, x, y, w, h, cell }) => {
                 const style = {
                   position: "absolute" as const,
                   left: x,
@@ -840,6 +901,27 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
                   }}
                 />
               )}
+
+              {/* Frozen panes overlays (rendered only when freeze is active). */}
+              {hasFrozen && (
+                <>
+                  {fz.rows > 0 && (
+                    <div style={{ position: "absolute", left: 0, top: 0, width: totalWidth, height: fH, transform: `translateX(${-scroll.left}px)`, zIndex: 25, background: "var(--surface)", overflow: "hidden" }}>
+                      {colHeaders.map(({ c }) => (c >= fz.cols && c <= vis.cEnd ? Array.from({ length: fz.rows }, (_, rr) => freezeCell(rr, c)) : null))}
+                    </div>
+                  )}
+                  {fz.cols > 0 && (
+                    <div style={{ position: "absolute", left: 0, top: 0, width: fW, height: totalHeight, transform: `translateY(${-scroll.top}px)`, zIndex: 25, background: "var(--surface)", overflow: "hidden" }}>
+                      {rowHeaders.map(({ r }) => (r >= fz.rows && r <= vis.rEnd ? Array.from({ length: fz.cols }, (_, cc) => freezeCell(r, cc)) : null))}
+                    </div>
+                  )}
+                  {fz.rows > 0 && fz.cols > 0 && (
+                    <div style={{ position: "absolute", left: 0, top: 0, width: fW, height: fH, zIndex: 26, background: "var(--surface)", overflow: "hidden" }}>
+                      {Array.from({ length: fz.rows }, (_, rr) => Array.from({ length: fz.cols }, (_, cc) => freezeCell(rr, cc)))}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -882,6 +964,9 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
               { separator: true },
               { label: "升序排序", onClick: () => onModelChange(quickSort(model, activeIdx, { startRow: selRange.startRow, endRow: selRange.endRow }, selRange.startCol, "asc", true)) },
               { label: "降序排序", onClick: () => onModelChange(quickSort(model, activeIdx, { startRow: selRange.startRow, endRow: selRange.endRow }, selRange.startCol, "desc", true)) },
+              { separator: true },
+              { label: fz.rows > 0 ? "取消冻结首行" : "冻结首行", onClick: () => setFreeze(fz.rows > 0 ? 0 : 1, fz.cols) },
+              { label: fz.cols > 0 ? "取消冻结首列" : "冻结首列", onClick: () => setFreeze(fz.rows, fz.cols > 0 ? 0 : 1) },
             ]}
           />
         )}
