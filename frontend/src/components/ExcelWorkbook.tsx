@@ -9,6 +9,7 @@
 
 import { forwardRef, useImperativeHandle, useState, useCallback, useEffect } from "react";
 import type { WorkbookModel } from "../lib/workbookModel";
+import { recalcSheet } from "../lib/recalc";
 import SpreadsheetGrid from "./SpreadsheetGrid";
 import ContextMenu from "./ContextMenu";
 
@@ -52,15 +53,16 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
     const handleActiveCellChange = useCallback((row: number, col: number) => {
       setActiveCell({ row, col });
       const sh = model.sheets[model.activeSheet];
-      setFormula(sh?.rows[row]?.[col]?.v != null ? String(sh.rows[row][col].v) : "");
+      const cell = sh?.rows[row]?.[col];
+      setFormula(cell?.f ?? (cell?.v != null ? String(cell.v) : ""));
     }, [model]);
 
     // Keep the formula bar in sync when the model is swapped (e.g. an import).
     const activeSheetId = model.sheets[model.activeSheet]?.name;
     useEffect(() => {
       const sh = model.sheets[model.activeSheet];
-      const v = sh?.rows[activeCell.row]?.[activeCell.col]?.v;
-      setFormula(v == null ? "" : String(v));
+      const cell = sh?.rows[activeCell.row]?.[activeCell.col];
+      setFormula(cell?.f ?? (cell?.v == null ? "" : String(cell.v)));
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [model, activeSheetId]);
 
@@ -69,12 +71,15 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
     }, []);
 
     const handleFormulaCommit = useCallback(() => {
-      // Write the formula-bar value into the active cell.
+      // Write the formula-bar value into the active cell. A leading "=" makes a
+      // formula cell (`f`) and all formula cells are recalculated so the sheet
+      // reflects the new dependency graph; otherwise the plain value is stored.
       const sh = model.sheets[model.activeSheet];
       if (!sh) return;
       const row = sh.rows[activeCell.row];
       if (!row) return;
-      const next = {
+      const isFormula = formula.startsWith("=");
+      const next: WorkbookModel = {
         ...model,
         sheets: model.sheets.map((s, i) =>
           i === model.activeSheet
@@ -82,18 +87,25 @@ const ExcelWorkbook = forwardRef<ExcelWorkbookHandle, ExcelWorkbookProps>(
                 ...s,
                 rows: s.rows.map((r2, rIdx) =>
                   rIdx === activeCell.row
-                    ? r2.map((cc, cIdx) => (cIdx === activeCell.col ? { ...(cc ?? {}), v: formula } : cc))
+                    ? r2.map((cc, cIdx) => {
+                        if (cIdx !== activeCell.col) return cc;
+                        const cell = { ...(cc ?? {}), v: formula };
+                        if (isFormula) cell.f = formula;
+                        else delete cell.f;
+                        return cell;
+                      })
                     : r2
                 ),
               }
             : s
         ),
       };
-      updateModel(next);
+      updateModel({ ...next, sheets: next.sheets.map(recalcSheet) });
     }, [model, activeCell, formula, updateModel]);
 
     // Rebuild `formula` when the active cell's value changes (e.g. a drag edit).
-    const shownFormula = String(sheet?.rows[activeCell.row]?.[activeCell.col]?.v ?? "");
+    const shownCell = sheet?.rows[activeCell.row]?.[activeCell.col];
+    const shownFormula = shownCell?.f ?? (shownCell?.v != null ? String(shownCell.v) : "");
     const formulaBarValue = formula !== "" || shownFormula === "" ? formula : shownFormula;
 
     const switchSheet = useCallback(
