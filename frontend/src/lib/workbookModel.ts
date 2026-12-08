@@ -18,6 +18,7 @@ import { parseA1, parseRange, parseColumn } from "./a1";
 import { setCellFormat, duplicateSheet } from "./format";
 import { insertCols, deleteCols } from "./editOps";
 import { diffSheets } from "./diff";
+import { recalcSheet } from "./recalc";
 
 /**
  * A color reference. Carries the full set of ways an xlsx can specify a color
@@ -521,6 +522,11 @@ export function applyAgentActions(
         break;
       }
     }
+  }
+
+  // Recompute formula cells so their displayed value reflects the new state.
+  if (applied > 0) {
+    work.sheets = work.sheets.map(recalcSheet);
   }
 
   // Commit the deep copy's result back into the passed model.

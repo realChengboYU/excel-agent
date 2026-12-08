@@ -49,6 +49,12 @@ describe("applyAgentActions", () => {
     expect(r.changedCells).toEqual(expect.arrayContaining(["A2", "B3"]));
     expect(r.changedCells).not.toContain("A1");
   });
+  it("set_formula computes the value after applyAgentActions", () => {
+    const m = model();
+    apply(m, [{ type: "edit_cell", sheet: "Sheet1", cell: "B2", value: 4 }]);
+    apply(m, [{ type: "set_formula", sheet: "Sheet1", cell: "B3", formula: "=B2*2" }]);
+    expect(m.sheets[0].rows[2][1].v).toBe(8);
+  });
   it("changedCells is empty when nothing changed", () => {
     const m = model();
     const r = apply(m, [{ type: "edit_cell", sheet: 0, cell: "B2", value: 36 }]);
