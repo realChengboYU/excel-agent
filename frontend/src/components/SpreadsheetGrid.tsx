@@ -815,6 +815,7 @@ export default function SpreadsheetGrid({ model, onModelChange, onActiveCellChan
                   value={editValue}
                   onChange={(e) => setEditValue(e.target.value)}
                   onBlur={commitEdit}
+                  onMouseDown={(e) => e.stopPropagation()}
                   style={{
                     position: "absolute",
                     left: frame.x,
