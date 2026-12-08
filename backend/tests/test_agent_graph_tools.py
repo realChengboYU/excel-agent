@@ -73,6 +73,33 @@ def test_get_sheet_data_with_snapshot():
     assert "1" in out and "3" in out
 
 
+def test_summarize_sheet_no_snapshot():
+    out = _call(tools.summarize_sheet, 0, config={})
+    assert "no snapshot" in out
+
+
+def test_summarize_sheet_numeric_stats():
+    cfg = {"configurable": {"table": {"sheets": [{"name": "S", "rows": [
+        ["Name", "Age"], ["Ada", 36], ["Linus", 55],
+    ]}]}}}
+    out = _call(tools.summarize_sheet, 0, config=cfg)
+    assert "Age" in out
+    assert "min=36" in out and "max=55" in out and "sum=91" in out
+
+
+def test_summarize_sheet_non_numeric_only():
+    cfg = {"configurable": {"table": {"sheets": [{"name": "S", "rows": [
+        ["Name"], ["Ada"], ["Linus"],
+    ]}]}}}
+    out = _call(tools.summarize_sheet, 0, config=cfg)
+    assert "no numeric columns" in out
+
+
+def test_summarize_sheet_invalid_sheet():
+    with pytest.raises(ValueError):
+        _call(tools.summarize_sheet, "", config={"configurable": {"table": {"sheets": []}}})
+
+
 def test_create_sheet_valid():
     assert _call(tools.create_sheet, "New").startswith("OK:")
 

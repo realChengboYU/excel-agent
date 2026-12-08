@@ -355,9 +355,82 @@ def delete_sheet(sheet: str | int) -> str:
     return f"OK: delete sheet {sheet!r}"
 
 
+@tool
+def summarize_sheet(
+    sheet: str | int,
+    columns: list | None = None,
+    config: RunnableConfig = None,
+) -> str:
+    """Return numeric statistics (count/min/max/sum/mean) for the sheet's columns.
+
+    Reads the rows the frontend injects into the workbook snapshot. Read-only;
+    does not mutate anything. Cells that are not numeric are ignored for stats.
+
+    Args:
+        sheet: The sheet index (0-based) or name.
+        columns: Optional list of column names (e.g. ['Age']) or 0-based indexes.
+    """
+    if not _sheet_ok(sheet):
+        raise ValueError(f"invalid sheet: {sheet!r}")
+    table = ((config or {}).get("configurable") or {}).get("table") or {}
+    sheets = table.get("sheets") or []
+    if not sheets:
+        return "OK: no snapshot table provided (no sheet data available)"
+    target = None
+    if isinstance(sheet, int):
+        if 0 <= sheet < len(sheets):
+            target = sheets[sheet]
+    else:
+        for s in sheets:
+            if s.get("name") == sheet:
+                target = s
+                break
+    if target is None:
+        target = sheets[0]
+    rows = target.get("rows") or []
+    if not rows:
+        return "OK: sheet summary (empty sheet)"
+    header = rows[0]
+    data = rows[1:]
+    col_indexes: list[int] = []
+    if columns:
+        for col in columns:
+            if isinstance(col, int) and not isinstance(col, bool):
+                col_indexes.append(col)
+            else:
+                for i, h in enumerate(header):
+                    if str(h) == str(col):
+                        col_indexes.append(i)
+                        break
+    else:
+        col_indexes = list(range(len(header)))
+    lines = []
+    for i in col_indexes:
+        if i >= len(header):
+            continue
+        name = str(header[i])
+        vals = []
+        for row in data:
+            if i < len(row):
+                v = row[i]
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    vals.append(v)
+        if not vals:
+            continue
+        count = len(vals)
+        s = sum(vals)
+        lines.append(
+            f"{name}: count={count} min={min(vals)} max={max(vals)} "
+            f"sum={s} mean={s / count:.4g}"
+        )
+    if not lines:
+        return "OK: sheet summary (no numeric columns)"
+    return "OK: sheet summary:\n" + "\n".join(lines)
+
+
 tools = [
     edit_cell, add_row, delete_row, sort_range, filter,
     set_range, clear_cells, add_column, delete_column, format_cells,
-    set_formula, get_sheet_data, create_sheet, activate_sheet,
-    rename_sheet, duplicate_sheet, delete_sheet,
+    set_formula, get_sheet_data, summarize_sheet, create_sheet,
+    activate_sheet, rename_sheet, duplicate_sheet, delete_sheet,
 ]

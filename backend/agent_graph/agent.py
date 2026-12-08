@@ -79,9 +79,10 @@ def build_agent():
         "你有一组声明式工具，可以：读写单元格（edit_cell、set_range、set_formula）、清除区域（clear_cells）、"
         "新增/删除行或列（add_row、add_column、delete_row、delete_column）、设置格式（format_cells）、"
         "排序与筛选（sort_range、filter）、读取数据（get_sheet_data，只读不修改）、"
+        "数值统计（summarize_sheet，返回各数值列的 count/min/max/sum/mean，只读不修改）、"
         "管理工作表（create_sheet、activate_sheet、rename_sheet、duplicate_sheet、delete_sheet）。"
         "请先用自然语言简要说明你的操作，再调用工具。"
-        "只有在确定需要修改表格时才调用写类工具；需要了解数据时优先用 get_sheet_data。"
+        "只有在确定需要修改表格时才调用写类工具；需要了解数据或做分析统计时优先用 get_sheet_data / summarize_sheet。"
     )
 
     return create_react_agent(model, tools, prompt=system, pre_model_hook=pre_model_hook)
